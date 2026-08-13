@@ -87,6 +87,38 @@ button:hover {
   border-bottom: 5px dotted #c7e21a; /* Adds a dotted bottom border for each list item */
 }
 
+#stafflist .staff-group {
+  border-bottom: none;
+  padding: 0;
+}
+
+#stafflist .staff-group-toggle {
+  width: 100%;
+  margin: 6px 0;
+  background-color: rgb(50, 59, 136);
+  color: rgb(238, 238, 161);
+  font-size: 14pt;
+}
+
+#stafflist .staff-group-toggle.open {
+  background-color: rgb(46, 158, 87);
+  color: white;
+}
+
+#stafflist .staff-group-list {
+  padding-left: 8px;
+}
+
+#stafflist .add-staff-section {
+  border-bottom: none;
+  margin-top: 8px;
+}
+
+#stafflist .add-staff-section input {
+  width: 60%;
+  margin-right: 6px;
+}
+
 #stafflist button {
   padding: 5px;
   width: 48%;
@@ -126,6 +158,11 @@ button:hover {
 
 .schedule-table td {
   font-family:'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+}
+
+.schedule-table td.inactive-slot {
+  background-color: #1e2a5a;
+  color: #8a93b8;
 }
 
 .schedule-table th,
@@ -273,7 +310,16 @@ font-size: 12pt;
 }
 
 .highlighted {
-  background-color: rgb(238, 238, 159); /* Or any highlight color you prefer */
+  background-color: #2e9e57;
+  color: #fff;
+}
+
+.schedule-table td.clickable-staff {
+  cursor: pointer;
+}
+
+.schedule-table td.clickable-staff:hover {
+  outline: 2px solid #2e9e57;
 }
 
 .restricted-slots-editor {

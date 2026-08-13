@@ -62,8 +62,25 @@ const [restrictedSlots, setRestrictedSlots] = useState({});
     setCurrentSchedule(updatedSchedule);
   };
 
-    // Function to determine if a cell should be highlighted
-const shouldHighlight = (staffName) => selectedStaff === staffName;
+    const shouldHighlight = (staffName) => Boolean(staffName) && staffName !== "BEN" && selectedStaff === staffName;
+
+    const handleStaffCellClick = (staffName) => {
+        if (!staffName || staffName === "BEN") {
+            return;
+        }
+        setSelectedStaff(staffName);
+    };
+
+    useEffect(() => {
+        const clearHighlightOnOutsideClick = (event) => {
+            if (!event.target.closest("[data-staff-select]")) {
+                setSelectedStaff(null);
+            }
+        };
+
+        document.addEventListener("click", clearHighlightOnOutsideClick);
+        return () => document.removeEventListener("click", clearHighlightOnOutsideClick);
+    }, []);
     
 
 
@@ -179,48 +196,66 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
     }
   
 
-    const isScheduleFull = (schedule, restrictedSlots) => {
-        for (let slot in schedule) {
-            for (let day of daysOfWeek) {
-                // Check if the day for the slot is listed in the restrictedSlots JSON (indicating it's available for scheduling)
-                const isAvailableForScheduling = restrictedSlots[slot] ? restrictedSlots[slot].includes(day) : false;
-                
-                // If the slot for this day is not filled, but the day is available for scheduling, then the schedule is not full
-                if (!schedule[slot][day] && isAvailableForScheduling) {
-                    console.log(`Slot ${slot} on ${day} is empty but available for scheduling.`);
+    const WEEKEND_NIGHTS = ["Friday", "Saturday"];
+
+    // Days each slot should be filled. JSON from the server can override these.
+    const SLOT_DEFAULTS = {
+        Bothams1: daysOfWeek,
+        Bothams2: daysOfWeek,
+        Bothams3: WEEKEND_NIGHTS,
+        Bothams4: WEEKEND_NIGHTS,
+        Hole1: daysOfWeek,
+        Hole2: daysOfWeek,
+        Lunch1: daysOfWeek,
+        Lunch2: WEEKEND_NIGHTS,
+        Lunch3: [],
+        "Runner 1": daysOfWeek,
+        "Runner 2": daysOfWeek,
+        "Runner 3": daysOfWeek,
+    };
+
+    // Core night coverage first, then weekend extras, then lunch.
+    const SLOT_FILL_ORDER = [
+        "Bothams1", "Bothams2",
+        "Hole1", "Hole2",
+        "Bothams3", "Bothams4",
+        "Lunch1", "Lunch2", "Lunch3",
+        "Runner 1", "Runner 2", "Runner 3",
+    ];
+
+    const getActiveDaysForSlot = (slot) => {
+        if (Array.isArray(restrictedSlots[slot])) {
+            return restrictedSlots[slot];
+        }
+        return SLOT_DEFAULTS[slot] || [];
+    };
+
+    const isSlotActiveOnDay = (slot, day) => getActiveDaysForSlot(slot).includes(day);
+
+    const getMaxShifts = (staff) => Number(staffData[staff]?.max_shifts) || 0;
+
+    const getVenueAndShift = (slot) => {
+        if (slot.startsWith("Lunch")) return { venue: "Bothams", shift: "lunch" };
+        if (slot.startsWith("Hole")) return { venue: "Hole", shift: "evening" };
+        if (slot.startsWith("Bothams")) return { venue: "Bothams", shift: "evening" };
+        if (slot.startsWith("Runner")) return { venue: "Runner", shift: "evening" };
+        return { venue: null, shift: null };
+    };
+
+    const isScheduleFull = (schedule) => {
+        for (const slot of slots) {
+            for (const day of getActiveDaysForSlot(slot)) {
+                if (!schedule[slot]?.[day]) {
                     return false;
                 }
             }
         }
-        // console.log("Schedule is considered full.");
         return true;
     };
 
-    useEffect(() => {
-        if (isScheduleFull(currentSchedule, restrictedSlots)) {
-            // console.log('Schedule is full');
-        } else {
-            const updatedSchedule = BenFill({...currentSchedule}, slots, daysOfWeek); // Clone currentSchedule to ensure immutability
-            setCurrentSchedule(updatedSchedule); // Set the updated schedule to trigger a re-render
-            // console.log('Schedule is not full, BEN applied');
-        }
-    }, [currentSchedule]); // React will re-run this effect if currentSchedule changes
-    
-
-
 function isRestricted(slot, day, restrictedSlots) {
-    if (!restrictedSlots || !restrictedSlots[slot]) return false; // Not restricted if data is missing
+    if (!restrictedSlots || !restrictedSlots[slot]) return false;
     return restrictedSlots[slot].includes(day);
-}
-
-
-        
-
-        const isSlotActiveOnDay = (slot, day) => {
-    if (restrictedSlots[slot]) {
-        return restrictedSlots[slot].includes(day);
-    }
-    return true;  // For non-restricted slots
 };
 
 
@@ -230,7 +265,12 @@ const processPreferences = (currentSchedule, staffData, slots) => {
     let filledSlots = new Set(); // Track filled slots
 
     Object.entries(staffData).forEach(([staffName, staffDetails]) => {
-        staffDetails.preferences.forEach(({ venue, shift, day }) => {
+        const preferences = staffDetails?.preferences;
+        if (!Array.isArray(preferences) || preferences.length === 0) {
+            return;
+        }
+
+        preferences.forEach(({ venue, shift, day }) => {
             // console.log(`${staffName} has a preference for ${venue} on ${day} during ${shift}`);
 
             // Determine the slot prefix based on the shift preference
@@ -244,15 +284,21 @@ const processPreferences = (currentSchedule, staffData, slots) => {
             }
 
             // Filter slots to find those that match the staff's preference for the venue and shift
-            const matchingSlots = slots.filter(slot => slot.startsWith(slotPrefix));
+            const matchingSlots = slots.filter(slot => {
+                if (!slot.startsWith(slotPrefix)) return false;
+                const isRunnerSlot = slot.startsWith("Runner");
+                const isSupport = staffDetails.role === "support";
+                return isRunnerSlot === isSupport;
+            });
             // console.log("Matching Slots: ", matchingSlots);
 
-            // Attempt to assign the staff to one of the matching slots if available
             let assigned = false;
             for (let matchingSlot of matchingSlots) {
-                // Check if slot for the day is empty and staff is available and not booked off
+                if (!isSlotActiveOnDay(matchingSlot, day)) {
+                    continue;
+                }
                 const currentDayDate = addDays(startDate, daysOfWeek.indexOf(day));
-                if (currentSchedule[matchingSlot][day] === "" && isStaffAvailable(staffName, venue, shift, day) && !isStaffBookedOff(staffName, currentDayDate)) {
+                if (currentSchedule[matchingSlot]?.[day] === "" && isStaffAvailable(staffName, venue, shift, day) && !isStaffBookedOff(staffName, currentDayDate)) {
                     currentSchedule[matchingSlot][day] = staffName;
                     // This is not exactly it
                     // staffData[staffName].max_shifts += 1;
@@ -349,214 +395,90 @@ function initializeScheduledShiftsCount(staffData, schedule) {
 }
 
 
-// PASTE
 const buildSchedule = () => {
-    let currentSchedule = {};
-    let filledSlots = new Set(); // Initialize filled slots
-    let attempts = 10;
-    const MAX_ATTEMPTS = 100;
-
-    do {
-        const scheduled = {};
-
-        // Initialize all slot-day combinations
-        slots.forEach(slot => {
-            currentSchedule[slot] = {};
-            daysOfWeek.forEach(day => {
-                currentSchedule[slot][day] = "";
-            });
+    const schedule = {};
+    slots.forEach(slot => {
+        schedule[slot] = {};
+        daysOfWeek.forEach(day => {
+            schedule[slot][day] = "";
         });
-
-        // validateAndCorrectMaxShifts(staffData, currentSchedule, filledSlots);
-
-        // Process staff preferences first
-        ({ filledSlots, currentSchedule } = processPreferences(currentSchedule, staffData, slots));
-        // console.log("Filled Slots after preferences:", filledSlots);
-        // Ensure scheduled reflects preferences assignments
-Object.keys(currentSchedule).forEach(slot => {
-    daysOfWeek.forEach(day => {
-        const staffName = currentSchedule[slot][day];
-        if (staffName) {
-            scheduled[staffName] = [...(scheduled[staffName] || []), day]; // Update scheduled with preference assignments
-        }
     });
-});
-// console.log("Scheduled after preferences processed:", scheduled);
 
+    if (!staffData || Object.keys(staffData).length === 0) {
+        return schedule;
+    }
 
-       // Process restricted slots
-for (let slot in restrictedSlots) {
-    restrictedSlots[slot].forEach(day => {
-        // console.log("All staff before filtering:", Object.keys(staffData));
-        
-        // Filter staff members based on max shifts and whether they're already scheduled for the day
-    
-        let staffMembers = shuffleArray(Object.keys(staffData).filter(staff => {
-            const hasNotReachedMaxShifts = !scheduled[staff] || (scheduled[staff] && scheduled[staff].length < staffData[staff].max_shifts);
-            const isNotScheduledToday = !scheduled[staff] || !scheduled[staff].includes(day);
-            const slotDayIdentifier = `${slot}_${day}`;
-            const isNotFilledBasedOnPreferences = !filledSlots.has(slotDayIdentifier);
+    let filledSlots = new Set();
+    let built = schedule;
+    ({ filledSlots, currentSchedule: built } = processPreferences(schedule, staffData, slots));
 
-            // Log the reasoning for inclusion or exclusion
-            // console.log(`${staff} - hasNotReachedMaxShifts: ${hasNotReachedMaxShifts}, isNotScheduledToday: ${isNotScheduledToday}, isNotFilledBasedOnPreferences: ${isNotFilledBasedOnPreferences}`);
-
-            return hasNotReachedMaxShifts && isNotScheduledToday && isNotFilledBasedOnPreferences;
-        }))
-        // You may keep the sorting logic here if it's crucial for your application logic
-        .sort((a, b) => {
-            const shiftsA = currentSchedule[a] ? currentSchedule[a].length : 0;
-            const shiftsB = currentSchedule[b] ? currentSchedule[b].length : 0;
-            return staffData[b].max_shifts - shiftsB - (staffData[a].max_shifts - shiftsA);
+    const scheduled = {};
+    Object.keys(built).forEach(slot => {
+        daysOfWeek.forEach(day => {
+            const staffName = built[slot][day];
+            if (staffName) {
+                scheduled[staffName] = [...(scheduled[staffName] || []), day];
+                filledSlots.add(`${slot}_${day}`);
+            }
         });
+    });
 
-        // console.log("Staff members after filtering:", staffMembers);
+    const remainingCapacity = (staff) => getMaxShifts(staff) - (scheduled[staff]?.length || 0);
 
-        for (let staff of staffMembers) {
-            // Given the earlier filtering, these conditions might always be false. 
-            // You may not need these checks anymore, but they are kept for safety.
-            if (scheduled[staff] && scheduled[staff].length >= staffData[staff].max_shifts) {
-                // console.log(`Skipping ${staff} as they have reached their max shifts.`);
-                continue;
-            }
-            if (scheduled[staff] && scheduled[staff].includes(day)) {
-                // console.log(`Skipping ${staff} as they are already scheduled for ${day}.`);
-                continue;
-            }
+    const getStaffRole = (staff) => staffData[staff]?.role === "support" ? "support" : "server";
 
-            let slotDayIdentifier = `${slot}_${day}`;
-            if (filledSlots.has(slotDayIdentifier)) {
-                // console.log(`Skipping ${slot} on ${day} - already filled based on preferences.`);
-                continue;
-            }
+    const canWork = (staff, slot, day) => {
+        if (remainingCapacity(staff) <= 0) return false;
+        if (scheduled[staff]?.includes(day)) return false;
+        if (filledSlots.has(`${slot}_${day}`)) return false;
+        const isRunnerSlot = slot.startsWith("Runner");
+        const isSupport = getStaffRole(staff) === "support";
+        if (isRunnerSlot !== isSupport) return false;
+        const { venue, shift } = getVenueAndShift(slot);
+        if (!venue || !shift) return false;
+        const date = addDays(startDate, daysOfWeek.indexOf(day));
+        return isStaffAvailable(staff, venue, shift, day) && !isStaffBookedOff(staff, date);
+    };
 
-                    let venue, shift;
-
-                    // Determine venue and shift based on slot
-                    if (slot.includes("Lunch1")) {
-                        venue = "Bothams"; 
-                        shift = "lunch";
-                    } else if (slot.includes("Lunch2")) {
-                        venue = "Bothams";
-                        shift = "lunch";
-                    } else if (slot.includes("Hole")) {
-                        venue = "Hole";
-                        shift = "evening";
-                    } else if (slot.includes("Bothams")) {
-                        venue = "Bothams";
-                        shift = "evening";
-                    } else if (slot.includes("Runner 1")) {
-                        venue = "Bothams";
-                        shift = "Runner 1";
-                    } else if (slot.includes("Runner 2")) {
-                        venue = "Bothams";
-                        shift = "Runner 2";
-                    } else if (slot.includes("Runner 3")) {
-                        venue = "Bothams";
-                        shift = "Runner 3";
-                    }
-        
-                    if (isStaffAvailable(staff, venue, shift, day) && !isStaffBookedOff(staff, addDays(startDate, daysOfWeek.indexOf(day)))) {
-                        currentSchedule[slot][day] = staff;
-                        if (!scheduled[staff]) scheduled[staff] = [];
-                        scheduled[staff].push(day);
-                        // console.log(`RES SLOT Assigned ${staff} to ${slot} on ${day}`);
-                        break;
-                    }
-                }
-            });
-        }
-
-        // Process non-restricted slots
-        // Before starting non-restricted slot processing
-// Process non-restricted slots
-slots.filter(slot => !Object.keys(restrictedSlots).includes(slot)).forEach(slot => {
-    daysOfWeek.forEach(day => {
-        if (filledSlots.has(`${slot}_${day}`)) {
-            // console.log(`Skipping ${slot} on ${day} - already filled during preferences.`);
+    const fillSlotDay = (slot, day) => {
+        if (built[slot][day]) {
+            filledSlots.add(`${slot}_${day}`);
             return;
         }
 
-        let staffMembers = Object.keys(staffData)
-            .filter(staff => {
-                const hasNotReachedMaxShifts = !scheduled[staff] || scheduled[staff].length < staffData[staff].max_shifts;
-                const isNotScheduledToday = !scheduled[staff] || !scheduled[staff].includes(day);
-                return hasNotReachedMaxShifts && isNotScheduledToday;
-            })
-            .sort((a, b) => {
-                const shiftsA = currentSchedule[a] ? currentSchedule[a].length : 0;
-                const shiftsB = currentSchedule[b] ? currentSchedule[b].length : 0;
-                return (staffData[b].max_shifts - shiftsB) - (staffData[a].max_shifts - shiftsA);
-            });
+        const candidates = shuffleArray(
+            Object.keys(staffData).filter(staff => canWork(staff, slot, day))
+        ).sort((a, b) => remainingCapacity(b) - remainingCapacity(a));
 
-        staffMembers.forEach(staff => {
-            // Skip if staff member has already been assigned to their max shifts or is scheduled for the day
-            if (scheduled[staff] && scheduled[staff].length >= staffData[staff].max_shifts) return;
-            if (scheduled[staff] && scheduled[staff].includes(day)) return;
-                    let venue, shift;
-
-                    // Determine venue and shift based on slot
-                    if (slot.includes("Lunch1")) {
-                        venue = "Bothams"; 
-                        shift = "lunch";
-                    } else if (slot.includes("Lunch2")) {
-                        venue = "Bothams";
-                        shift = "lunch";
-                    } else if (slot.includes("Hole")) {
-                        venue = "Hole";
-                        shift = "evening";
-                    } else if (slot.includes("Bothams")) {
-                        venue = "Bothams";
-                        shift = "evening";
-                    } else if (slot.includes("Runner 1")) {
-                        venue = "Bothams";
-                        shift = "Runner 1";
-                    } else if (slot.includes("Runner 2")) {
-                        venue = "Bothams";
-                        shift = "Runner 2";
-                    } else if (slot.includes("Runner 3")) {
-                        venue = "Bothams";
-                        shift = "Runner 3";
-                    }
-
-                    if (isStaffAvailable(staff, venue, shift, day) && !isStaffBookedOff(staff, addDays(startDate, daysOfWeek.indexOf(day)))) {
-                        currentSchedule[slot][day] = staff;
-                        scheduled[staff] = [...(scheduled[staff] || []), day];
-                        // console.log(`Assigned ${staff} to ${slot} on ${day}`);
-                    }
-                });
-            });
-        });
-
-        attempts++;
-    } while (!isScheduleFull(currentSchedule, restrictedSlots) && attempts < MAX_ATTEMPTS);
-
-    // console.log("Final schedule:", JSON.stringify(currentSchedule, null, 2));
-
-    return currentSchedule;
-};
-
-
-// Fill Any empty slots with "Ben" after max attempts reached.
-function BenFill(currentSchedule, slots, daysOfWeek) {
-for (let slot of slots) {
-    for (let day of daysOfWeek) {
-        if (!currentSchedule[slot][day] && isSlotActiveOnDay(slot, day)) {
-            // console.log("BEN TIME ACTUALLY WORKED")
-            currentSchedule[slot][day] = "BEN";
+        for (const staff of candidates) {
+            if (!canWork(staff, slot, day)) continue;
+            built[slot][day] = staff;
+            scheduled[staff] = [...(scheduled[staff] || []), day];
+            filledSlots.add(`${slot}_${day}`);
+            return;
         }
-    }
-}
-  
-    return currentSchedule;
+    };
+
+    SLOT_FILL_ORDER.forEach(slot => {
+        getActiveDaysForSlot(slot).forEach(day => {
+            fillSlotDay(slot, day);
+        });
+    });
+
+    slots.forEach(slot => {
+        getActiveDaysForSlot(slot).forEach(day => {
+            if (!built[slot][day]) {
+                built[slot][day] = "BEN";
+            }
+        });
+    });
+
+    return built;
 };
 
-
-    // const currentSchedule = buildSchedule();
-    // buildSchedule();
-        // Now we store the result of buildSchedule() in currentSchedule state
         useEffect(() => {
             setCurrentSchedule(buildSchedule());
-          }, [staffData, startDate, restrictedSlots]); // Now useEffect will re-run if restrictedSlots changes
+          }, [staffData, startDate, restrictedSlots]);
         
         
         return (
@@ -596,10 +518,19 @@ for (let slot of slots) {
                                         // Log to check the day's schedule for the current slot
                                         // console.log(`Schedule for ${day} in slot ${slot}:`, currentSchedule[slot] ? currentSchedule[slot][day] : 'No schedule');
     
-                                        const key = `${slot}-${day}`; // Ensuring unique key by combining slot and day
+                                        const key = `${slot}-${day}`;
+                                        const inactive = !isSlotActiveOnDay(slot, day);
+                                        const assigned = currentSchedule[slot] ? currentSchedule[slot][day] || "" : "";
+                                        const highlight = !inactive && shouldHighlight(assigned);
+                                        const clickable = !inactive && assigned && assigned !== "BEN";
                                         return (
-                                            <td key={key} className={currentSchedule[slot] && shouldHighlight(currentSchedule[slot][day]) ? "highlighted" : ""}>
-                                                {currentSchedule[slot] ? currentSchedule[slot][day] || "" : ""}
+                                            <td
+                                                key={key}
+                                                data-staff-select={clickable ? "true" : undefined}
+                                                className={`${highlight ? "highlighted" : ""} ${inactive ? "inactive-slot" : ""} ${clickable ? "clickable-staff" : ""}`.trim()}
+                                                onClick={() => clickable && handleStaffCellClick(assigned)}
+                                            >
+                                                {inactive ? "" : assigned}
                                             </td>
                                         );
                                     })}

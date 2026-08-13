@@ -37,7 +37,7 @@ function StaffShiftSummary({ schedule, onStaffClick }) {
             {columns.map((column, i) => (
                 <div key={i} className="staff-shift-column">
                     {column.map(staffName => (
-                        <div key={staffName} onClick={() => onStaffClick(staffName)}>
+                        <div key={staffName} data-staff-select="true" onClick={() => onStaffClick(staffName)}>
                             {staffName}: {shifts[staffName]} shifts
                         </div>
                     ))}
