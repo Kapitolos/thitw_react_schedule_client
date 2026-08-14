@@ -24,8 +24,11 @@ const reorder = (schedule, source, destination) => {
 
 function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate, staffData, setStaffData }) {
     const [selectedStaff, setSelectedStaff] = useState(null);
+    const [compactLayout, setCompactLayout] = useState(
+        typeof window !== "undefined" && window.matchMedia("(max-width: 1100px)").matches
+    );
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    const slots = ["Lunch1", "Lunch2","Lunch3", "Bothams1", "Bothams2", "Bothams3", "Bothams4", "Hole1", "Hole2","Runner 1", "Runner 2", "Runner 3"];
+    const slots = ["Lunch1", "Lunch2","Lunch3", "L Runner 1", "L Runner 2", "Bothams1", "Bothams2", "Bothams3", "Bothams4", "Hole1", "Hole2","Runner 1", "Runner 2", "Runner 3"];
 
     // At the beginning of the Schedule component, add a new state for restrictedSlots
 const [restrictedSlots, setRestrictedSlots] = useState({});
@@ -80,6 +83,17 @@ const [restrictedSlots, setRestrictedSlots] = useState({});
 
         document.addEventListener("click", clearHighlightOnOutsideClick);
         return () => document.removeEventListener("click", clearHighlightOnOutsideClick);
+    }, []);
+
+    useEffect(() => {
+        const media = window.matchMedia("(max-width: 1100px)");
+        const onChange = (event) => setCompactLayout(event.matches);
+        if (media.addEventListener) {
+            media.addEventListener("change", onChange);
+            return () => media.removeEventListener("change", onChange);
+        }
+        media.addListener(onChange);
+        return () => media.removeListener(onChange);
     }, []);
     
 
@@ -209,6 +223,8 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         Lunch1: daysOfWeek,
         Lunch2: WEEKEND_NIGHTS,
         Lunch3: [],
+        "L Runner 1": daysOfWeek,
+        "L Runner 2": daysOfWeek,
         "Runner 1": daysOfWeek,
         "Runner 2": daysOfWeek,
         "Runner 3": daysOfWeek,
@@ -220,6 +236,7 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         "Hole1", "Hole2",
         "Bothams3", "Bothams4",
         "Lunch1", "Lunch2", "Lunch3",
+        "L Runner 1", "L Runner 2",
         "Runner 1", "Runner 2", "Runner 3",
     ];
 
@@ -234,7 +251,26 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
 
     const getMaxShifts = (staff) => Number(staffData[staff]?.max_shifts) || 0;
 
+    const isRunnerSlotName = (slot) => slot.startsWith("Runner") || slot.startsWith("L Runner");
+
+    const getSlotsForPreference = (role, venue, shift) => {
+        if (role === "support") {
+            return shift === "lunch" ? ["L Runner 1", "L Runner 2"] : ["Runner 1", "Runner 2", "Runner 3"];
+        }
+        if (shift === "lunch") {
+            return ["Lunch1", "Lunch2", "Lunch3"];
+        }
+        if (venue === "Hole") {
+            return ["Hole1", "Hole2"];
+        }
+        if (venue === "Bothams") {
+            return ["Bothams1", "Bothams2", "Bothams3", "Bothams4"];
+        }
+        return [];
+    };
+
     const getVenueAndShift = (slot) => {
+        if (slot.startsWith("L Runner")) return { venue: "Runner", shift: "lunch" };
         if (slot.startsWith("Lunch")) return { venue: "Bothams", shift: "lunch" };
         if (slot.startsWith("Hole")) return { venue: "Hole", shift: "evening" };
         if (slot.startsWith("Bothams")) return { venue: "Bothams", shift: "evening" };
@@ -259,10 +295,10 @@ function isRestricted(slot, day, restrictedSlots) {
 };
 
 
-const processPreferences = (currentSchedule, staffData, slots) => {
-    // console.log('Processing preferences...');
-    // console.log("Current sched before pref push ",currentSchedule)
-    let filledSlots = new Set(); // Track filled slots
+const processPreferences = (currentSchedule, staffData) => {
+    const filledSlots = new Set();
+    const scheduledDays = {};
+    const preferenceGroups = new Map();
 
     Object.entries(staffData).forEach(([staffName, staffDetails]) => {
         const preferences = staffDetails?.preferences;
@@ -270,53 +306,47 @@ const processPreferences = (currentSchedule, staffData, slots) => {
             return;
         }
 
+        const role = staffDetails.role === "support" ? "support" : "server";
         preferences.forEach(({ venue, shift, day }) => {
-            // console.log(`${staffName} has a preference for ${venue} on ${day} during ${shift}`);
-
-            // Determine the slot prefix based on the shift preference
-            let slotPrefix;
-            if (shift === 'lunch') {
-                slotPrefix = 'Lunch'; // Assuming lunch slots are prefixed with "Lunch"
-                // console.log("lunch? " + slotPrefix);
-            } else {
-                slotPrefix = venue; // For evening shifts, use the venue name as the prefix
-                // console.log("No lunch? " + slotPrefix);
+            if (!venue || !shift || !day) {
+                return;
             }
-
-            // Filter slots to find those that match the staff's preference for the venue and shift
-            const matchingSlots = slots.filter(slot => {
-                if (!slot.startsWith(slotPrefix)) return false;
-                const isRunnerSlot = slot.startsWith("Runner");
-                const isSupport = staffDetails.role === "support";
-                return isRunnerSlot === isSupport;
-            });
-            // console.log("Matching Slots: ", matchingSlots);
-
-            let assigned = false;
-            for (let matchingSlot of matchingSlots) {
-                if (!isSlotActiveOnDay(matchingSlot, day)) {
-                    continue;
-                }
-                const currentDayDate = addDays(startDate, daysOfWeek.indexOf(day));
-                if (currentSchedule[matchingSlot]?.[day] === "" && isStaffAvailable(staffName, venue, shift, day) && !isStaffBookedOff(staffName, currentDayDate)) {
-                    currentSchedule[matchingSlot][day] = staffName;
-                    // This is not exactly it
-                    // staffData[staffName].max_shifts += 1;
-                    // console.log(`Assigned ${staffName} to matching slot: ${matchingSlot} on ${day}`);
-                    filledSlots.add(`${matchingSlot}_${day}`);
-                    // console.log("FILLED");
-                    assigned = true;
-                    break; // Stop searching once a match is found and assigned
-                }
+            const key = `${role}|${venue}|${shift}|${day}`;
+            if (!preferenceGroups.has(key)) {
+                preferenceGroups.set(key, { role, venue, shift, day, staff: [] });
             }
-
-            if (!assigned) {
-                console.log(`Unable to assign ${staffName} to preferred slot at ${venue} for ${shift} on ${day}.`);
+            if (!preferenceGroups.get(key).staff.includes(staffName)) {
+                preferenceGroups.get(key).staff.push(staffName);
             }
         });
     });
-    // console.log("Filled slots through preferences:", filledSlots);
-    // console.log("current sched in function: ", currentSchedule)
+
+    preferenceGroups.forEach(({ role, venue, shift, day, staff }) => {
+        const openSlots = getSlotsForPreference(role, venue, shift).filter(slot =>
+            isSlotActiveOnDay(slot, day) && !currentSchedule[slot]?.[day]
+        );
+        const currentDayDate = addDays(startDate, daysOfWeek.indexOf(day));
+
+        for (const staffName of staff) {
+            if (openSlots.length === 0) {
+                break;
+            }
+            if (scheduledDays[staffName]?.includes(day)) {
+                continue;
+            }
+            if ((scheduledDays[staffName]?.length || 0) >= getMaxShifts(staffName)) {
+                continue;
+            }
+            if (!isStaffAvailable(staffName, venue, shift, day) || isStaffBookedOff(staffName, currentDayDate)) {
+                continue;
+            }
+
+            const slot = openSlots.shift();
+            currentSchedule[slot][day] = staffName;
+            filledSlots.add(`${slot}_${day}`);
+            scheduledDays[staffName] = [...(scheduledDays[staffName] || []), day];
+        }
+    });
 
     return { filledSlots, currentSchedule };
 };
@@ -410,7 +440,7 @@ const buildSchedule = () => {
 
     let filledSlots = new Set();
     let built = schedule;
-    ({ filledSlots, currentSchedule: built } = processPreferences(schedule, staffData, slots));
+    ({ filledSlots, currentSchedule: built } = processPreferences(schedule, staffData));
 
     const scheduled = {};
     Object.keys(built).forEach(slot => {
@@ -431,7 +461,7 @@ const buildSchedule = () => {
         if (remainingCapacity(staff) <= 0) return false;
         if (scheduled[staff]?.includes(day)) return false;
         if (filledSlots.has(`${slot}_${day}`)) return false;
-        const isRunnerSlot = slot.startsWith("Runner");
+        const isRunnerSlot = isRunnerSlotName(slot);
         const isSupport = getStaffRole(staff) === "support";
         if (isRunnerSlot !== isSupport) return false;
         const { venue, shift } = getVenueAndShift(slot);
@@ -482,26 +512,33 @@ const buildSchedule = () => {
         
         
         return (
-            <div>
-                <div id="datepicker">
-                    
-                    <DatePicker 
-                        selected={startDate}
-                        onChange={handleDateChange}
-                        inline
-                    />
-                </div>
-                <div>
-                    <StaffShiftSummary schedule={currentSchedule} onStaffClick={setSelectedStaff} />
+            <div className="schedule-page">
+                <p className="rotate-hint">Rotate the screen for a wider schedule view.</p>
+                <div className="schedule-toolbar">
+                    <div id="datepicker">
+                        {compactLayout && (
+                            <p className="week-label">Week of {format(startDate, "MMM d, yyyy")}</p>
+                        )}
+                        <DatePicker 
+                            selected={startDate}
+                            onChange={handleDateChange}
+                            inline={!compactLayout}
+                            withPortal={compactLayout}
+                            dateFormat="MMM d, yyyy"
+                        />
+                    </div>
                 </div>
                 
+                <div className="schedule-table-wrap">
                 <table className="schedule-table">
                     <thead>
                         <tr>
                             <th></th>
                             {daysOfWeek.map((day, index) => (
                                 <th key={index}>
-                                    {day} {format(addDays(startDate, index), 'MM/dd')}
+                                    <span className="day-full">{day}</span>
+                                    <span className="day-short">{day.slice(0, 3)}</span>
+                                    {" "}{format(addDays(startDate, index), 'MM/dd')}
                                 </th>
                             ))}
                         </tr>
@@ -522,12 +559,13 @@ const buildSchedule = () => {
                                         const inactive = !isSlotActiveOnDay(slot, day);
                                         const assigned = currentSchedule[slot] ? currentSchedule[slot][day] || "" : "";
                                         const highlight = !inactive && shouldHighlight(assigned);
+                                        const isBen = !inactive && assigned === "BEN";
                                         const clickable = !inactive && assigned && assigned !== "BEN";
                                         return (
                                             <td
                                                 key={key}
                                                 data-staff-select={clickable ? "true" : undefined}
-                                                className={`${highlight ? "highlighted" : ""} ${inactive ? "inactive-slot" : ""} ${clickable ? "clickable-staff" : ""}`.trim()}
+                                                className={`${highlight ? "highlighted" : ""} ${inactive ? "inactive-slot" : ""} ${isBen ? "placeholder-ben" : ""} ${clickable ? "clickable-staff" : ""}`.trim()}
                                                 onClick={() => clickable && handleStaffCellClick(assigned)}
                                             >
                                                 {inactive ? "" : assigned}
@@ -539,6 +577,12 @@ const buildSchedule = () => {
                         })}
                     </tbody>
                 </table>
+                </div>
+                <StaffShiftSummary
+                    schedule={currentSchedule}
+                    staffData={staffData}
+                    onStaffClick={setSelectedStaff}
+                />
             </div>
         );
     }

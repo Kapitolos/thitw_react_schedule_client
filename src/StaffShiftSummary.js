@@ -1,6 +1,6 @@
 import React from 'react';
 
-function StaffShiftSummary({ schedule, onStaffClick }) {
+function StaffShiftSummary({ schedule, staffData = {}, onStaffClick }) {
     const calculateShifts = () => {
         const shiftCounts = {};
 
@@ -31,14 +31,22 @@ function StaffShiftSummary({ schedule, onStaffClick }) {
         sortedStaffNames.slice(i * numRowsPerColumn, (i + 1) * numRowsPerColumn)
     ));
 
+    const isAtMax = (staffName) => {
+        const maxShifts = Number(staffData[staffName]?.max_shifts);
+        return Number.isFinite(maxShifts) && maxShifts > 0 && shifts[staffName] >= maxShifts;
+    };
+
     return (
         <div id="staffshiftsummary">
-            {/* ... */}
             {columns.map((column, i) => (
                 <div key={i} className="staff-shift-column">
                     {column.map(staffName => (
                         <div key={staffName} data-staff-select="true" onClick={() => onStaffClick(staffName)}>
-                            {staffName}: {shifts[staffName]} shifts
+                            {staffName}:{" "}
+                            <span className={isAtMax(staffName) ? "shift-count-max" : ""}>
+                                {shifts[staffName]}
+                            </span>{" "}
+                            shifts
                         </div>
                     ))}
                     </div>

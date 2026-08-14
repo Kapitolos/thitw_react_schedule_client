@@ -5,7 +5,7 @@ function StaffEditor({ staffData: initialStaffData, staffName, onUpdateStaffData
     const [selectedVenue, setSelectedVenue] = useState(isSupport ? "Runner" : "Bothams");
     const [selectedTime, setSelectedTime] = useState("evening");
     const venues = isSupport ? ["Runner"] : ["Bothams", "Hole"];
-    const times = isSupport ? ["evening"] : ["lunch", "evening"];
+    const times = ["lunch", "evening"];
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
     const isAvailable = (day) => {

@@ -159,10 +159,17 @@ const updateRestrictedSlots = (updatedSlots) => {
 
     return (
         <div className="navbar">
-        <button className={`navbarButton ${activeButton === 'toggleStaffList' ? 'active' : ''}`} onClick={() => handleButtonClick('toggleStaffList')}>Staff List</button>
-        <button className={`navbarButton ${activeButton === 'saveSchedule' ? 'active' : ''}`} onClick={() => handleButtonClick('saveSchedule')}>Save Schedule</button>
+        <button className={`navbarButton ${activeButton === 'toggleStaffList' ? 'active' : ''}`} onClick={() => handleButtonClick('toggleStaffList')}>
+            <span className="nav-label-full">Staff List</span>
+            <span className="nav-label-short">Staff</span>
+        </button>
+        <button className={`navbarButton ${activeButton === 'saveSchedule' ? 'active' : ''}`} onClick={() => handleButtonClick('saveSchedule')}>
+            <span className="nav-label-full">Save Schedule</span>
+            <span className="nav-label-short">Save</span>
+        </button>
         <button className={`navbarButton ${activeButton === 'toggleRestrictedSlotsEditor' ? 'active' : ''}`} onClick={() => handleButtonClick('toggleRestrictedSlotsEditor')}>
-            {showRestrictedSlotsEditor ? 'Venue Days' : 'Venue Days'}
+            <span className="nav-label-full">Active Venues</span>
+            <span className="nav-label-short">Venues</span>
         </button>
 
             {/* Conditionally render the RestrictedSlotsEditor */}

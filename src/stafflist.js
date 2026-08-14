@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import CalendarComponent from './calendarcomponent';
 import { format } from 'date-fns';
 import axios from 'axios';
@@ -10,7 +10,7 @@ function createStaffRecord(role) {
     if (role === "support") {
         return {
             role: "support",
-            Runner: { evening: [...DAYS_OF_WEEK] },
+            Runner: { lunch: [...DAYS_OF_WEEK], evening: [...DAYS_OF_WEEK] },
             booked_off_dates: [],
             max_shifts: 4
         };
@@ -31,31 +31,25 @@ function createStaffRecord(role) {
     };
 }
 
-function StaffList() {
-    const [staffData, setStaffData] = useState({});
+function StaffList({ staffData, setStaffData }) {
     const [selectedStaff, setSelectedStaff] = useState(null);
     const [showDetails, setShowDetails] = useState(false);
     const [bookOffDate, setBookOffDate] = useState(new Date());
     const [newStaffName, setNewStaffName] = useState('');
-    const [openGroup, setOpenGroup] = useState("server");
-
-    useEffect(() => {
-        axios.get(`${process.env.REACT_APP_API_URL}/staff-availability`)
-            .then(response => {
-                setStaffData(response.data);
-            })
-            .catch(error => {
-                console.error("Error fetching staff data:", error);
-            });
-    }, []);
+    const [openGroup, setOpenGroup] = useState(null);
 
     const getRole = (staffName) => staffData[staffName]?.role === "support" ? "support" : "server";
     const servers = Object.keys(staffData).filter(name => getRole(name) === "server").sort();
     const support = Object.keys(staffData).filter(name => getRole(name) === "support").sort();
 
     const handleMaxShiftsChange = (staffName, value) => {
-        let updatedData = { ...staffData };
-        updatedData[staffName].max_shifts = parseInt(value, 10);
+        const updatedData = {
+            ...staffData,
+            [staffName]: {
+                ...staffData[staffName],
+                max_shifts: parseInt(value, 10)
+            }
+        };
         setStaffData(updatedData);
 
         axios.post(`${process.env.REACT_APP_API_URL}/update-max-shifts`, { staffName, maxShifts: value })
@@ -73,17 +67,18 @@ function StaffList() {
             return;
         }
         const formattedDate = format(date, 'yyyy-MM-dd');
+        const currentBooked = staffData[name].booked_off_dates || [];
+        const nextBooked = currentBooked.includes(formattedDate)
+            ? currentBooked.filter(d => d !== formattedDate)
+            : [...currentBooked, formattedDate];
 
-        let updatedData = { ...staffData };
-        if (!updatedData[name].booked_off_dates) {
-            updatedData[name].booked_off_dates = [];
-        }
-
-        if (updatedData[name].booked_off_dates.includes(formattedDate)) {
-            updatedData[name].booked_off_dates = updatedData[name].booked_off_dates.filter(d => d !== formattedDate);
-        } else {
-            updatedData[name].booked_off_dates.push(formattedDate);
-        }
+        const updatedData = {
+            ...staffData,
+            [name]: {
+                ...staffData[name],
+                booked_off_dates: nextBooked
+            }
+        };
 
         setStaffData(updatedData);
 
@@ -235,14 +230,11 @@ function StaffList() {
     };
 
     return (
-        <div>
-            <div id="stafflist">
-                <h2>Staff List</h2>
-                <ul>
-                    {renderGroup("Servers", "server", servers)}
-                    {renderGroup("Support", "support", support)}
-                </ul>
-            </div>
+        <div id="stafflist">
+            <ul>
+                {renderGroup("Servers", "server", servers)}
+                {renderGroup("Support", "support", support)}
+            </ul>
         </div>
     );
 }

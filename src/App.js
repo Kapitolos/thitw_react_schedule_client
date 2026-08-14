@@ -23,17 +23,23 @@ const [staffData, setStaffData] = useState({});
     
 
     return (
-        <div className="App">
-            <Navbar schedule={currentSchedule} startDate={startDate}
-              onToggleStaffList={toggleStaffList}
-              restrictedSlots={restrictedSlots}
-              setRestrictedSlots={setRestrictedSlots}
-              staffData={staffData}
-              setStaffData={setStaffData}
-
-            />
+        <div className={`App ${showStaffList ? "staff-list-open" : ""}`}>
+            <div className="app-chrome">
+                <Navbar schedule={currentSchedule} startDate={startDate}
+                  onToggleStaffList={toggleStaffList}
+                  restrictedSlots={restrictedSlots}
+                  setRestrictedSlots={setRestrictedSlots}
+                  staffData={staffData}
+                  setStaffData={setStaffData}
+                />
+                {showStaffList && (
+                    <StaffList
+                        staffData={staffData}
+                        setStaffData={setStaffData}
+                    />
+                )}
+            </div>
             <header className="App-header">
-                {showStaffList && <StaffList />}
                 <Schedule 
                 currentSchedule={currentSchedule} 
                 setCurrentSchedule={setCurrentSchedule}

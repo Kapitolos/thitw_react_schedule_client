@@ -47,7 +47,8 @@ function RestrictedSlotsEditor() {
                             onClick={() => handleToggleDay(slot, day)}
                             className={localRestrictedSlots[slot]?.includes(day) ? 'restricted' : 'available'}
                         >
-                            {day}
+                            <span className="day-full">{day}</span>
+                            <span className="day-short">{day.slice(0, 3)}</span>
                         </button>
                     ))}
                 </div>

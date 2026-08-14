@@ -14,7 +14,7 @@ function FireTom() {
   };
 
   return (
-    <div>
+    <div className="firetom-wrap">
       <button id="FireTom" onClick={handleClick} disabled={showGif}>Fire Tom</button>
       {showGif && <div className="gif-container"><img src={jpgif} alt="Funny GIF" /></div>}
     </div>
