@@ -48,7 +48,7 @@ const [staffData, setStaffData] = useState({});
     const showVenues = activePanel === "venues";
 
     return (
-        <div className={`App ${showStaffList ? "staff-list-open" : ""}`}>
+        <div className={`App ${showStaffList ? "staff-list-open" : ""} ${showStaffList || showShiftCounts ? "panel-open" : ""}`}>
             <div className="app-chrome">
                 <Navbar schedule={currentSchedule} startDate={startDate}
                   onDateChange={handleDateChange}

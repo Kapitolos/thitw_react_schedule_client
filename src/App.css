@@ -903,31 +903,103 @@ font-size: 12pt;
 
   .App-header {
     align-items: stretch;
-    padding: 12px 10px 40px;
-    padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 10px 0;
+    padding-bottom: 0;
     font-size: 16px;
     overflow-x: hidden;
     min-height: 100dvh;
   }
 
   .navbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
     padding: 8px;
     padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    padding-bottom: 8px;
   }
 
+  .navbar-calendar {
+    order: 1;
+    justify-self: center;
+    width: 100%;
+  }
+
+  .navbar-menu {
+    order: 2;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .navbar-menu-toggle {
+    display: none;
+  }
+
+  .navbar-menu-items,
   .navbar-menu.open .navbar-menu-items {
+    position: static;
+    top: auto;
+    left: auto;
+    width: 100%;
     min-width: 0;
-    max-width: calc(100vw - 16px);
+    max-width: none;
+    max-height: none;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    overflow: visible;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+
+  .navbar-menu-items > *,
+  .navbar-menu.open .navbar-menu-items > *,
+  .navbar-menu.open .navbar-menu-tabs > * {
+    opacity: 1;
+    transform: none;
+    transition: none;
+    transition-delay: 0s;
   }
 
   .navbar-menu-tabs {
-    min-width: 110px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .navbar-menu-tabs .navbarButton {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    padding: 8px 6px;
+    font-size: 13px;
+  }
+
+  .nav-label-full {
+    display: none;
+  }
+
+  .nav-label-short {
+    display: inline;
   }
 
   .navbar-menu-panel {
-    min-width: 160px;
-    max-width: min(70vw, 340px);
+    flex: 0 1 auto;
+    width: min(340px, calc(100vw - 24px));
+    min-width: 0;
+    max-width: min(340px, calc(100vw - 24px));
+    margin: 0 auto;
+    max-height: min(70vh, 560px);
   }
 
   .navbar-menu-items .navbarButton {
@@ -1057,12 +1129,14 @@ font-size: 12pt;
     display: inline;
   }
 
-  .staff-list-open .App-header {
+  .staff-list-open .App-header,
+  .panel-open .App-header {
     overflow: hidden;
     height: 100dvh;
   }
 
-  .staff-list-open .schedule-page {
+  .staff-list-open .schedule-page,
+  .panel-open .schedule-page {
     display: none;
   }
 
@@ -1172,25 +1246,75 @@ font-size: 12pt;
   }
 
   .schedule-table-wrap {
-    max-height: 70vh;
+    max-height: calc(100dvh - 160px);
   }
 }
 
 @media (max-width: 1100px) and (orientation: landscape) {
-  .navbar {
-    padding: 4px 8px;
-    padding-top: calc(4px + env(safe-area-inset-top, 0px));
+  .App {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
   }
 
-  .navbarButton {
-    padding: 6px 10px;
+  .app-chrome {
+    flex: 0 0 auto;
+  }
+
+  .navbar {
+    padding: 2px 8px;
+    padding-top: calc(2px + env(safe-area-inset-top, 0px));
+    padding-bottom: 2px;
+    gap: 4px;
+  }
+
+  .navbar-menu-items,
+  .navbar-menu.open .navbar-menu-items {
+    gap: 4px;
+  }
+
+  .navbar-menu-tabs {
+    gap: 4px;
+  }
+
+  .navbar-calendar {
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .navbar-calendar .week-label {
+    margin: 0;
+  }
+
+  .navbarButton,
+  .navbar-menu-tabs .navbarButton {
+    padding: 4px 8px;
     font-size: 13px;
-    min-height: 36px;
+    min-height: 32px;
   }
 
   .App-header {
-    padding-top: 6px;
-    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-top: 2px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
+  }
+
+  .staff-list-open .App-header,
+  .panel-open .App-header {
+    height: auto;
+  }
+
+  .schedule-page {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
   }
 
   #staffshiftsummary {
@@ -1200,10 +1324,13 @@ font-size: 12pt;
   }
 
   .schedule-table-wrap {
-    max-height: calc(100dvh - 150px);
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
   }
 
   .schedule-table {
+    height: 100%;
     font-size: 12px;
   }
 
@@ -1214,17 +1341,9 @@ font-size: 12pt;
 }
 
 @media (max-width: 600px) {
-  .nav-label-full {
-    display: none;
-  }
-
-  .nav-label-short {
-    display: inline;
-  }
-
   .navbarButton {
-    font-size: 13px;
-    padding: 8px;
+    font-size: 12px;
+    padding: 8px 4px;
     min-width: 0;
   }
 
