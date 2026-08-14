@@ -85,11 +85,13 @@
 }
 
 .navbar-menu-panel {
-  flex: 1 1 auto;
-  min-width: 240px;
+  flex: 0 0 340px;
+  width: 340px;
+  min-width: 340px;
   max-width: 340px;
   max-height: min(70vh, 640px);
   overflow: auto;
+  box-sizing: border-box;
 }
 
 .navbar-menu-items > * {
@@ -858,10 +860,16 @@ font-size: 12pt;
 }
 
 .staff-calendar {
-  margin-top: 5%;
-  margin-left: 5%;
+  margin-top: 8px;
+  margin-left: 0;
   max-width: 100%;
   overflow-x: hidden;
+  display: flex;
+  justify-content: center;
+}
+
+.navbar-menu-panel .react-datepicker {
+  margin: 0;
 }
 
 .schedule-page {

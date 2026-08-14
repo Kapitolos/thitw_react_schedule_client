@@ -1,22 +1,29 @@
 import React, { useState } from 'react';
+import { getRoleMaxShifts, staffHasRole } from './staffRoles';
 
 function StaffShiftSummary({ schedule, staffData = {}, onStaffClick, isOpen = false }) {
     const [openGroup, setOpenGroup] = useState(null);
 
     const calculateShifts = () => {
-        const shiftCounts = {};
+        const shiftCounts = { server: {}, support: {} };
 
         Object.keys(staffData || {}).forEach(staffName => {
             if (staffName && staffName !== "BEN") {
-                shiftCounts[staffName] = 0;
+                if (staffHasRole(staffData[staffName], "server")) {
+                    shiftCounts.server[staffName] = 0;
+                }
+                if (staffHasRole(staffData[staffName], "support")) {
+                    shiftCounts.support[staffName] = 0;
+                }
             }
         });
 
         for (let slot in schedule) {
+            const role = slot.startsWith("Runner") || slot.startsWith("L Runner") ? "support" : "server";
             for (let day in schedule[slot]) {
                 const staffName = schedule[slot][day];
                 if (staffName && staffName !== "BEN") {
-                    shiftCounts[staffName] = (shiftCounts[staffName] || 0) + 1;
+                    shiftCounts[role][staffName] = (shiftCounts[role][staffName] || 0) + 1;
                 }
             }
         }
@@ -25,13 +32,12 @@ function StaffShiftSummary({ schedule, staffData = {}, onStaffClick, isOpen = fa
     };
 
     const shifts = calculateShifts();
-    const getRole = (staffName) => staffData[staffName]?.role === "support" ? "support" : "server";
-    const servers = Object.keys(shifts).filter(name => getRole(name) === "server").sort();
-    const support = Object.keys(shifts).filter(name => getRole(name) === "support").sort();
+    const servers = Object.keys(shifts.server).sort();
+    const support = Object.keys(shifts.support).sort();
 
-    const getShiftCountClass = (staffName) => {
-        const maxShifts = Number(staffData[staffName]?.max_shifts);
-        const count = shifts[staffName] || 0;
+    const getShiftCountClass = (staffName, role) => {
+        const maxShifts = getRoleMaxShifts(staffData[staffName], role);
+        const count = shifts[role][staffName] || 0;
         if (!Number.isFinite(maxShifts) || maxShifts <= 0) {
             return "";
         }
@@ -68,8 +74,8 @@ function StaffShiftSummary({ schedule, staffData = {}, onStaffClick, isOpen = fa
                                 onClick={() => onStaffClick(staffName)}
                             >
                                 {staffName}:{" "}
-                                <span className={getShiftCountClass(staffName)}>
-                                    {shifts[staffName]}
+                                <span className={getShiftCountClass(staffName, role)}>
+                                    {shifts[role][staffName] || 0}
                                 </span>{" "}
                                 shifts
                             </li>

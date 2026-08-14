@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
-function StaffEditor({ staffData: initialStaffData, staffName, onUpdateStaffData, onRemoveStaff }) {
-    const isSupport = initialStaffData?.role === "support";
+function StaffEditor({ staffData: initialStaffData, staffName, editorRole, onUpdateStaffData, onRemoveStaff }) {
+    const isSupport = editorRole === "support" || (!editorRole && initialStaffData?.role === "support");
     const [selectedVenue, setSelectedVenue] = useState(isSupport ? "Runner" : "Bothams");
     const [selectedTime, setSelectedTime] = useState("evening");
     const venues = isSupport ? ["Runner"] : ["Bothams", "Hole"];
@@ -38,8 +38,8 @@ function StaffEditor({ staffData: initialStaffData, staffName, onUpdateStaffData
     };
 
     const removeStaffMember = () => {
-        if (window.confirm(`Are you sure you want to remove ${staffName}?`)) {
-            onRemoveStaff(staffName);
+        if (window.confirm(`Are you sure you want to remove ${staffName} from ${isSupport ? "support" : "servers"}?`)) {
+            onRemoveStaff(staffName, isSupport ? "support" : "server");
         }
     };
 

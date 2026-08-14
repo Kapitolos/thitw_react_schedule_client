@@ -3,6 +3,7 @@ import { format, addDays } from 'date-fns';
 import SaveScheduleButton from './SaveScheduleButton';  // Adjust path accordingly
 import RestrictedSlotsEditor from './RestrictedSlotsEditor';
 import axios from 'axios';
+import { getRoleMaxShifts, getTotalMaxShifts, staffHasRole } from './staffRoles';
 
 function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate, staffData, setStaffData, selectedStaff, setSelectedStaff, scheduleRefreshKey }) {
     const [editingCell, setEditingCell] = useState(null);
@@ -10,6 +11,7 @@ function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate
     const didDragRef = useRef(false);
     const dragSourceRef = useRef(null);
     const dropTargetElRef = useRef(null);
+    const previousStaffDataRef = useRef(null);
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const slots = ["Lunch1", "Lunch2","Lunch3", "L Runner 1", "L Runner 2", "Bothams1", "Bothams2", "Bothams3", "Bothams4", "Hole1", "Hole2","Runner 1", "Runner 2", "Runner 3"];
 
@@ -28,7 +30,7 @@ const [restrictedSlots, setRestrictedSlots] = useState({});
 
     const areEnoughShiftsAvailable = () => {
         const totalShifts = slots.length * daysOfWeek.length;
-        const totalMaxShifts = Object.values(staffData).reduce((acc, staff) => acc + staff.max_shifts, 0);
+        const totalMaxShifts = Object.values(staffData).reduce((acc, staff) => acc + getTotalMaxShifts(staff), 0);
         return totalMaxShifts <= totalShifts;
     };
 
@@ -244,7 +246,9 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
 
     const formatSlotLabel = (slot) => slot.replace(/([A-Za-z])(\d+)$/, "$1 $2");
 
-    const getMaxShifts = (staff) => Number(staffData[staff]?.max_shifts) || 0;
+    const getMaxShifts = (staff, role) => getRoleMaxShifts(staffData[staff], role);
+
+    const getSlotRole = (slot) => isRunnerSlotName(slot) ? "support" : "server";
 
     const isRunnerSlotName = (slot) => slot.startsWith("Runner") || slot.startsWith("L Runner");
 
@@ -273,9 +277,32 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         return { venue: null, shift: null };
     };
 
+    const staffHasAvailability = (data, staffName, venue, shift, day) =>
+        Boolean(data?.[staffName]?.[venue]?.[shift]?.includes(day));
+
+    const staffHasDateBookedOff = (data, staffName, dateKey) =>
+        Boolean(data?.[staffName]?.booked_off_dates?.includes(dateKey));
+
+    const staffAssignmentImpactedByUpdate = (previousData, nextData, staffName, slot, day) => {
+        if (!nextData?.[staffName]) {
+            return true;
+        }
+        const { venue, shift } = getVenueAndShift(slot);
+        if (venue && shift && staffHasAvailability(previousData, staffName, venue, shift, day)
+            && !staffHasAvailability(nextData, staffName, venue, shift, day)) {
+            return true;
+        }
+        const dateKey = format(addDays(startDate, daysOfWeek.indexOf(day)), "yyyy-MM-dd");
+        return !staffHasDateBookedOff(previousData, staffName, dateKey)
+            && staffHasDateBookedOff(nextData, staffName, dateKey);
+    };
+
     const staffMatchesSlotRole = (staff, slot) => {
-        const isSupport = staffData[staff]?.role === "support";
-        return isRunnerSlotName(slot) === isSupport;
+        const record = staffData[staff];
+        if (!record) {
+            return false;
+        }
+        return isRunnerSlotName(slot) ? staffHasRole(record, "support") : staffHasRole(record, "server");
     };
 
     const isStaffOnDay = (staffName, day, schedule = currentSchedule) =>
@@ -290,8 +317,9 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         const formattedDate = format(date, "yyyy-MM-dd");
         const issues = [];
         const usuallyWorks = venue && shift ? staffUsuallyWorksShift(staff, venue, shift, day) : false;
-        const assignedCount = countAssignedShifts(staff, currentSchedule);
-        const maxShifts = getMaxShifts(staff);
+        const slotRole = getSlotRole(slot);
+        const assignedCount = countAssignedShifts(staff, currentSchedule, slotRole);
+        const maxShifts = getMaxShifts(staff, slotRole);
 
         if (!usuallyWorks) {
             issues.push({
@@ -303,7 +331,7 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         if (maxShifts > 0 && assignedCount >= maxShifts) {
             issues.push({
                 type: "max",
-                message: `This would exceed ${staff}'s maximum shifts (${assignedCount}/${maxShifts}).`
+                message: `This would exceed ${staff}'s maximum ${slotRole} shifts (${assignedCount}/${maxShifts}).`
             });
         }
 
@@ -545,6 +573,7 @@ function isRestricted(slot, day, restrictedSlots) {
 const processPreferences = (currentSchedule, staffData) => {
     const filledSlots = new Set();
     const scheduledDays = {};
+    const roleCounts = {};
     const preferenceGroups = new Map();
 
     Object.entries(staffData).forEach(([staffName, staffDetails]) => {
@@ -553,11 +582,11 @@ const processPreferences = (currentSchedule, staffData) => {
             return;
         }
 
-        const role = staffDetails.role === "support" ? "support" : "server";
         preferences.forEach(({ venue, shift, day }) => {
             if (!venue || !shift || !day) {
                 return;
             }
+            const role = venue === "Runner" ? "support" : "server";
             const key = `${role}|${venue}|${shift}|${day}`;
             if (!preferenceGroups.has(key)) {
                 preferenceGroups.set(key, { role, venue, shift, day, staff: [] });
@@ -581,7 +610,7 @@ const processPreferences = (currentSchedule, staffData) => {
             if (scheduledDays[staffName]?.includes(day)) {
                 continue;
             }
-            if ((scheduledDays[staffName]?.length || 0) >= getMaxShifts(staffName)) {
+            if ((roleCounts[staffName]?.[role] || 0) >= getRoleMaxShifts(staffData[staffName], role)) {
                 continue;
             }
             if (!isStaffAvailable(staffName, venue, shift, day) || isStaffBookedOff(staffName, currentDayDate)) {
@@ -592,6 +621,8 @@ const processPreferences = (currentSchedule, staffData) => {
             currentSchedule[slot][day] = staffName;
             filledSlots.add(`${slot}_${day}`);
             scheduledDays[staffName] = [...(scheduledDays[staffName] || []), day];
+            roleCounts[staffName] = roleCounts[staffName] || { server: 0, support: 0 };
+            roleCounts[staffName][role] += 1;
         }
     });
 
@@ -639,9 +670,14 @@ function validateAndCorrectMaxShifts(staffData, currentSchedule, filledSlots) {
 }
 
 // Assuming a simple count function based on your schedule's structure
-function countAssignedShifts(staff, schedule) {
+function countAssignedShifts(staff, schedule, role) {
     let count = 0;
     Object.keys(schedule).forEach(slot => {
+        if (role) {
+            const isSupportSlot = slot.startsWith("Runner") || slot.startsWith("L Runner");
+            if (role === "support" && !isSupportSlot) return;
+            if (role === "server" && isSupportSlot) return;
+        }
         Object.values(schedule[slot]).forEach(day => {
             if (day === staff) count++;
         });
@@ -690,27 +726,30 @@ const buildSchedule = () => {
     ({ filledSlots, currentSchedule: built } = processPreferences(schedule, staffData));
 
     const scheduled = {};
+    const roleCounts = {};
     Object.keys(built).forEach(slot => {
         daysOfWeek.forEach(day => {
             const staffName = built[slot][day];
             if (staffName) {
                 scheduled[staffName] = [...(scheduled[staffName] || []), day];
+                const slotRole = getSlotRole(slot);
+                roleCounts[staffName] = roleCounts[staffName] || { server: 0, support: 0 };
+                roleCounts[staffName][slotRole] += 1;
                 filledSlots.add(`${slot}_${day}`);
             }
         });
     });
 
-    const remainingCapacity = (staff) => getMaxShifts(staff) - (scheduled[staff]?.length || 0);
-
-    const getStaffRole = (staff) => staffData[staff]?.role === "support" ? "support" : "server";
+    const remainingCapacity = (staff, slot) => {
+        const slotRole = getSlotRole(slot);
+        return getMaxShifts(staff, slotRole) - (roleCounts[staff]?.[slotRole] || 0);
+    };
 
     const canWork = (staff, slot, day) => {
-        if (remainingCapacity(staff) <= 0) return false;
+        if (remainingCapacity(staff, slot) <= 0) return false;
         if (scheduled[staff]?.includes(day)) return false;
         if (filledSlots.has(`${slot}_${day}`)) return false;
-        const isRunnerSlot = isRunnerSlotName(slot);
-        const isSupport = getStaffRole(staff) === "support";
-        if (isRunnerSlot !== isSupport) return false;
+        if (!staffMatchesSlotRole(staff, slot)) return false;
         const { venue, shift } = getVenueAndShift(slot);
         if (!venue || !shift) return false;
         const date = addDays(startDate, daysOfWeek.indexOf(day));
@@ -725,12 +764,15 @@ const buildSchedule = () => {
 
         const candidates = shuffleArray(
             Object.keys(staffData).filter(staff => canWork(staff, slot, day))
-        ).sort((a, b) => remainingCapacity(b) - remainingCapacity(a));
+        ).sort((a, b) => remainingCapacity(b, slot) - remainingCapacity(a, slot));
 
         for (const staff of candidates) {
             if (!canWork(staff, slot, day)) continue;
             built[slot][day] = staff;
             scheduled[staff] = [...(scheduled[staff] || []), day];
+            const slotRole = getSlotRole(slot);
+            roleCounts[staff] = roleCounts[staff] || { server: 0, support: 0 };
+            roleCounts[staff][slotRole] += 1;
             filledSlots.add(`${slot}_${day}`);
             return;
         }
@@ -755,7 +797,51 @@ const buildSchedule = () => {
 
         useEffect(() => {
             setCurrentSchedule(buildSchedule());
-          }, [staffData, startDate, restrictedSlots, scheduleRefreshKey]);
+          }, [startDate, restrictedSlots, scheduleRefreshKey]);
+
+        useEffect(() => {
+            const previousStaffData = previousStaffDataRef.current;
+            previousStaffDataRef.current = staffData;
+
+            if (!staffData || Object.keys(staffData).length === 0) {
+                return;
+            }
+
+            if (!previousStaffData || Object.keys(previousStaffData).length === 0) {
+                setCurrentSchedule(buildSchedule());
+                return;
+            }
+
+            setCurrentSchedule(schedule => {
+                let changed = false;
+                const nextSchedule = { ...schedule };
+
+                slots.forEach(slot => {
+                    const row = schedule[slot];
+                    if (!row) {
+                        return;
+                    }
+                    let nextRow = null;
+                    daysOfWeek.forEach(day => {
+                        const staffName = row[day];
+                        if (!isAssignedStaff(staffName)) {
+                            return;
+                        }
+                        if (!staffAssignmentImpactedByUpdate(previousStaffData, staffData, staffName, slot, day)) {
+                            return;
+                        }
+                        if (!nextRow) {
+                            nextRow = { ...row };
+                            nextSchedule[slot] = nextRow;
+                            changed = true;
+                        }
+                        nextRow[day] = "";
+                    });
+                });
+
+                return changed ? nextSchedule : schedule;
+            });
+          }, [staffData]);
         
         
         return (

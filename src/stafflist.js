@@ -3,56 +3,27 @@ import CalendarComponent from './calendarcomponent';
 import { format } from 'date-fns';
 import axios from 'axios';
 import StaffEditor from './StaffEditor';
-
-const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-
-function createStaffRecord(role) {
-    if (role === "support") {
-        return {
-            role: "support",
-            Runner: { lunch: [...DAYS_OF_WEEK], evening: [...DAYS_OF_WEEK] },
-            booked_off_dates: [],
-            max_shifts: 4
-        };
-    }
-
-    return {
-        role: "server",
-        Bothams: {
-            lunch: [...DAYS_OF_WEEK],
-            evening: [...DAYS_OF_WEEK]
-        },
-        Hole: {
-            evening: [...DAYS_OF_WEEK],
-            lunch: ["Friday", "Saturday"]
-        },
-        booked_off_dates: [],
-        max_shifts: 4
-    };
-}
+import { createStaffRecord, getRoleMaxShifts, mergeRoleIntoStaff, setRoleMaxShifts, staffHasRole, stripRoleFromStaff } from './staffRoles';
 
 function StaffList({ staffData, setStaffData }) {
     const [selectedStaff, setSelectedStaff] = useState(null);
+    const [selectedRole, setSelectedRole] = useState(null);
     const [showDetails, setShowDetails] = useState(false);
     const [bookOffDate, setBookOffDate] = useState(new Date());
     const [newStaffName, setNewStaffName] = useState('');
     const [openGroup, setOpenGroup] = useState(null);
 
-    const getRole = (staffName) => staffData[staffName]?.role === "support" ? "support" : "server";
-    const servers = Object.keys(staffData).filter(name => getRole(name) === "server").sort();
-    const support = Object.keys(staffData).filter(name => getRole(name) === "support").sort();
+    const servers = Object.keys(staffData).filter(name => staffHasRole(staffData[name], "server")).sort();
+    const support = Object.keys(staffData).filter(name => staffHasRole(staffData[name], "support")).sort();
 
-    const handleMaxShiftsChange = (staffName, value) => {
-        const updatedData = {
+    const handleMaxShiftsChange = (staffName, value, role) => {
+        const updatedStaff = setRoleMaxShifts(staffData[staffName], role, value);
+        setStaffData({
             ...staffData,
-            [staffName]: {
-                ...staffData[staffName],
-                max_shifts: parseInt(value, 10)
-            }
-        };
-        setStaffData(updatedData);
+            [staffName]: updatedStaff
+        });
 
-        axios.post(`${process.env.REACT_APP_API_URL}/update-max-shifts`, { staffName, maxShifts: value })
+        axios.post(`${process.env.REACT_APP_API_URL}/update-max-shifts`, { staffName, maxShifts: value, role })
             .then(response => {
                 console.log('Successfully updated max shifts:', response.data);
             })
@@ -91,23 +62,38 @@ function StaffList({ staffData, setStaffData }) {
             });
     };
 
-    const handleStaffSelect = (staffName) => {
-        if (selectedStaff === staffName) {
+    const handleStaffSelect = (staffName, role) => {
+        if (selectedStaff === staffName && selectedRole === role) {
             setShowDetails(!showDetails);
         } else {
             setSelectedStaff(staffName);
+            setSelectedRole(role);
             setShowDetails(true);
         }
     };
 
     const addStaffMember = (role) => {
-        if (newStaffName.trim() === '') {
+        const name = newStaffName.trim();
+        if (name === '') {
             alert('Please enter a staff name.');
             return;
         }
 
+        const existing = staffData[name];
+        if (existing && staffHasRole(existing, role)) {
+            alert(`${name} is already in this list.`);
+            return;
+        }
+
+        if (existing) {
+            const merged = mergeRoleIntoStaff(existing, role);
+            handleUpdateStaffData(name, merged);
+            setNewStaffName('');
+            return;
+        }
+
         const newStaffData = {
-            [newStaffName]: createStaffRecord(role)
+            [name]: createStaffRecord(role)
         };
 
         axios.post(`${process.env.REACT_APP_API_URL}/add-staff`, newStaffData)
@@ -146,7 +132,18 @@ function StaffList({ staffData, setStaffData }) {
             });
     };
 
-    const handleRemoveStaff = (staffName) => {
+    const handleRemoveStaff = (staffName, role) => {
+        const remaining = stripRoleFromStaff(staffData[staffName], role);
+        if (remaining) {
+            handleUpdateStaffData(staffName, remaining);
+            if (selectedStaff === staffName && selectedRole === role) {
+                setSelectedStaff(null);
+                setSelectedRole(null);
+                setShowDetails(false);
+            }
+            return;
+        }
+
         axios.post(`${process.env.REACT_APP_API_URL}/remove-staff`, { staffName })
             .then(response => {
                 if (response.data.success) {
@@ -157,6 +154,7 @@ function StaffList({ staffData, setStaffData }) {
                     });
                     if (selectedStaff === staffName) {
                         setSelectedStaff(null);
+                        setSelectedRole(null);
                         setShowDetails(false);
                     }
                 } else {
@@ -168,15 +166,15 @@ function StaffList({ staffData, setStaffData }) {
             });
     };
 
-    const renderStaffMember = (staffName) => (
-        <li key={staffName}>
+    const renderStaffMember = (staffName, role) => (
+        <li key={`${role}-${staffName}`}>
             <button
-                onClick={() => handleStaffSelect(staffName)}
-                style={selectedStaff === staffName ? { backgroundColor: 'green', color: 'white' } : {}}
+                onClick={() => handleStaffSelect(staffName, role)}
+                style={selectedStaff === staffName && selectedRole === role ? { backgroundColor: 'green', color: 'white' } : {}}
             >
                 {staffName}
             </button>
-            {selectedStaff === staffName && showDetails && (
+            {selectedStaff === staffName && selectedRole === role && showDetails && (
                 <div>
                     <div className="staff-calendar">
                         <CalendarComponent
@@ -186,13 +184,14 @@ function StaffList({ staffData, setStaffData }) {
                             bookedDates={staffData[selectedStaff]?.booked_off_dates || []}
                         />
                     </div>
-                    <div id="maxshiftstext">Max Shifts
-                        <input id="maxshiftsinput" type="number" value={staffData[staffName].max_shifts} onChange={(e) => handleMaxShiftsChange(staffName, e.target.value)} />
+                    <div id="maxshiftstext">Max {role === "support" ? "Support" : "Server"} Shifts
+                        <input id="maxshiftsinput" type="number" value={getRoleMaxShifts(staffData[staffName], role)} onChange={(e) => handleMaxShiftsChange(staffName, e.target.value, role)} />
                     </div>
                     <StaffEditor
-                        key={selectedStaff}
+                        key={`${selectedStaff}-${role}`}
                         staffData={staffData[selectedStaff]}
                         staffName={selectedStaff}
+                        editorRole={role}
                         onUpdateStaffData={handleUpdateStaffData}
                         onRemoveStaff={handleRemoveStaff}
                     />
@@ -213,7 +212,7 @@ function StaffList({ staffData, setStaffData }) {
                 </button>
                 {isOpen && (
                     <ul className="staff-group-list">
-                        {names.map(renderStaffMember)}
+                        {names.map(name => renderStaffMember(name, role))}
                         <li className="add-staff-section">
                             <input
                                 type="text"
