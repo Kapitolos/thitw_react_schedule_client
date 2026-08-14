@@ -5,7 +5,7 @@ import RestrictedSlotsEditor from './RestrictedSlotsEditor';
 import axios from 'axios';
 import { getRoleMaxShifts, getTotalMaxShifts, staffHasRole } from './staffRoles';
 
-function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate, staffData, setStaffData, selectedStaff, setSelectedStaff, scheduleRefreshKey }) {
+function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate, staffData, setStaffData, selectedStaff, setSelectedStaff, scheduleRefreshKey, scheduleFillMode }) {
     const [editingCell, setEditingCell] = useState(null);
     const [pendingAssignment, setPendingAssignment] = useState(null);
     const didDragRef = useRef(false);
@@ -805,9 +805,27 @@ const buildSchedule = () => {
     return built;
 };
 
+const buildEmptySchedule = () => {
+    const schedule = {};
+    slots.forEach(slot => {
+        schedule[slot] = {};
+        daysOfWeek.forEach(day => {
+            schedule[slot][day] = "";
+        });
+    });
+    return schedule;
+};
+
         useEffect(() => {
+            setCurrentSchedule(scheduleFillMode === "manual" ? buildEmptySchedule() : buildSchedule());
+          }, [startDate, scheduleRefreshKey, scheduleFillMode]);
+
+        useEffect(() => {
+            if (scheduleFillMode === "manual") {
+                return;
+            }
             setCurrentSchedule(buildSchedule());
-          }, [startDate, restrictedSlots, scheduleRefreshKey]);
+          }, [restrictedSlots]);
 
         useEffect(() => {
             const previousStaffData = previousStaffDataRef.current;
@@ -818,7 +836,9 @@ const buildSchedule = () => {
             }
 
             if (!previousStaffData || Object.keys(previousStaffData).length === 0) {
-                setCurrentSchedule(buildSchedule());
+                if (scheduleFillMode !== "manual") {
+                    setCurrentSchedule(buildSchedule());
+                }
                 return;
             }
 
@@ -851,13 +871,11 @@ const buildSchedule = () => {
 
                 return changed ? nextSchedule : schedule;
             });
-          }, [staffData]);
+          }, [staffData, scheduleFillMode]);
         
         
         return (
             <div className="schedule-page">
-                <p className="rotate-hint">Rotate the screen for a wider schedule view.</p>
-                
                 <div className="schedule-table-wrap">
                 <table className="schedule-table">
                     <thead>

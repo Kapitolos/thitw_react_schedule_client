@@ -6,10 +6,11 @@ import axios from 'axios';
 import RestrictedSlotsEditor from './RestrictedSlotsEditor';
 import StaffShiftSummary from './StaffShiftSummary';
 import StaffList from './stafflist';
+import StaffBoard from './StaffBoard';
 
 
 
-const Navbar = ({ onSelectPanel, onRefreshSchedule, showStaffList, showShiftCounts, showVenues, onStaffClick, onDateChange, schedule, startDate, restrictedSlots, setRestrictedSlots, staffData, setStaffData } ) => {
+const Navbar = ({ onSelectPanel, onRefreshSchedule, onManualSchedule, showStaffList, showShiftCounts, showVenues, showStaffBoard, showManualMode, onStaffClick, onDateChange, schedule, startDate, restrictedSlots, setRestrictedSlots, staffData, setStaffData } ) => {
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const [menuOpen, setMenuOpen] = useState(false);
 
@@ -143,8 +144,12 @@ const updateRestrictedSlots = (updatedSlots) => {
             } else if (buttonName === 'refreshSchedule') {
                 onSelectPanel(null);
                 onRefreshSchedule();
+            } else if (buttonName === 'manualSchedule') {
+                onManualSchedule();
             } else if (buttonName === 'toggleRestrictedSlotsEditor') {
                 onSelectPanel('venues');
+            } else if (buttonName === 'toggleStaffBoard') {
+                onSelectPanel('board');
             }
         };
 
@@ -174,17 +179,25 @@ const updateRestrictedSlots = (updatedSlots) => {
                             <span className="nav-label-full">Shift Counts</span>
                             <span className="nav-label-short">Counts</span>
                         </button>
-                        <button className={`navbarButton`} onClick={() => handleButtonClick('saveSchedule')}>
-                            <span className="nav-label-full">Save Schedule</span>
-                            <span className="nav-label-short">Save</span>
+                        <button className={`navbarButton ${showStaffBoard ? 'active' : ''}`} onClick={() => handleButtonClick('toggleStaffBoard')}>
+                            <span className="nav-label-full">Staff Board</span>
+                            <span className="nav-label-short">Board</span>
+                        </button>
+                        <button className={`navbarButton ${showVenues ? 'active' : ''}`} onClick={() => handleButtonClick('toggleRestrictedSlotsEditor')}>
+                            <span className="nav-label-full">Active Venues</span>
+                            <span className="nav-label-short">Venues</span>
                         </button>
                         <button className={`navbarButton`} onClick={() => handleButtonClick('refreshSchedule')}>
                             <span className="nav-label-full">Refresh Schedule</span>
                             <span className="nav-label-short">Refresh</span>
                         </button>
-                        <button className={`navbarButton ${showVenues ? 'active' : ''}`} onClick={() => handleButtonClick('toggleRestrictedSlotsEditor')}>
-                            <span className="nav-label-full">Active Venues</span>
-                            <span className="nav-label-short">Venues</span>
+                        <button className={`navbarButton ${showManualMode ? 'active' : ''}`} onClick={() => handleButtonClick('manualSchedule')}>
+                            <span className="nav-label-full">Manual Entry</span>
+                            <span className="nav-label-short">Manual</span>
+                        </button>
+                        <button className={`navbarButton`} onClick={() => handleButtonClick('saveSchedule')}>
+                            <span className="nav-label-full">Save Schedule</span>
+                            <span className="nav-label-short">Save</span>
                         </button>
                     </div>
                     {(showStaffList || showShiftCounts) && (
@@ -222,6 +235,12 @@ const updateRestrictedSlots = (updatedSlots) => {
                 <RestrictedSlotsEditor
                     restrictedSlots={restrictedSlots}
                     onUpdateRestrictedSlots={updateRestrictedSlots}
+                    onClose={() => onSelectPanel(null)}
+                />
+            )}
+            {showStaffBoard && (
+                <StaffBoard
+                    staffData={staffData}
                     onClose={() => onSelectPanel(null)}
                 />
             )}
