@@ -2,6 +2,7 @@
   "name": "thitw2",
   "version": "0.1.0",
   "private": true,
+  "homepage": "https://Kapitolos.github.io/thitw_react_schedule_client",
   "dependencies": {
     "@testing-library/jest-dom": "^6.4.2",
     "@testing-library/react": "^14.2.1",
