@@ -308,6 +308,9 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
     const isStaffOnDay = (staffName, day, schedule = currentSchedule) =>
         slots.some(slot => schedule[slot]?.[day] === staffName);
 
+    const getOtherSlotOnDay = (staffName, day, exceptSlot, schedule = currentSchedule) =>
+        slots.find(slot => slot !== exceptSlot && schedule[slot]?.[day] === staffName);
+
     const staffUsuallyWorksShift = (staff, venue, shift, day) =>
         Boolean(staffData[staff]?.[venue]?.[shift]?.includes(day));
 
@@ -433,15 +436,6 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
     };
 
     const cancelPendingAssignment = () => {
-        if (pendingAssignment?.type === "drop") {
-            swapCells(
-                pendingAssignment.fromSlot,
-                pendingAssignment.fromDay,
-                pendingAssignment.toSlot,
-                pendingAssignment.toDay,
-                { leaveDestinationEmpty: true }
-            );
-        }
         setPendingAssignment(null);
     };
 
@@ -521,23 +515,39 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         if (source?.slot && source?.day) {
             if (source.slot !== slot || source.day !== day) {
                 const movedStaff = currentSchedule[source.slot]?.[source.day];
-                const moveIssues = isAssignedStaff(movedStaff)
-                    ? getMoveIssues(movedStaff, slot, day)
-                    : [];
-                if (moveIssues.length > 0) {
+                const otherSlot = isAssignedStaff(movedStaff)
+                    ? getOtherSlotOnDay(movedStaff, day, source.slot)
+                    : null;
+                if (otherSlot) {
                     setPendingAssignment({
-                        type: "drop",
+                        type: "drop-blocked",
                         staffName: movedStaff,
-                        issues: moveIssues,
-                        fromSlot: source.slot,
-                        fromDay: source.day,
-                        toSlot: slot,
-                        toDay: day,
+                        issues: [{
+                            type: "double",
+                            message: `${movedStaff} is already scheduled on ${day} (${formatSlotLabel(otherSlot)}). They were left in ${formatSlotLabel(source.slot)} and were not added here.`
+                        }],
                         slot,
                         day
                     });
                 } else {
-                    swapCells(source.slot, source.day, slot, day);
+                    const moveIssues = isAssignedStaff(movedStaff)
+                        ? getMoveIssues(movedStaff, slot, day)
+                        : [];
+                    if (moveIssues.length > 0) {
+                        setPendingAssignment({
+                            type: "drop",
+                            staffName: movedStaff,
+                            issues: moveIssues,
+                            fromSlot: source.slot,
+                            fromDay: source.day,
+                            toSlot: slot,
+                            toDay: day,
+                            slot,
+                            day
+                        });
+                    } else {
+                        swapCells(source.slot, source.day, slot, day);
+                    }
                 }
             }
         }
@@ -969,32 +979,58 @@ const buildSchedule = () => {
                 {pendingAssignment && (
                     <div className="assignment-confirm-overlay" data-cell-picker="true">
                         <div className="assignment-confirm" role="dialog" aria-modal="true">
-                            <p>
-                                {pendingAssignment.type === "drop" ? "Move" : "Add"}{" "}
-                                <strong>{pendingAssignment.staffName}</strong> to{" "}
-                                <strong>{pendingAssignment.slot || pendingAssignment.toSlot}</strong> on{" "}
-                                <strong>{pendingAssignment.day || pendingAssignment.toDay}</strong> anyway?
-                            </p>
-                            <ul>
-                                {pendingAssignment.issues.map(issue => (
-                                    <li key={issue.type + issue.message}>{issue.message}</li>
-                                ))}
-                            </ul>
-                            <div className="assignment-confirm-actions">
-                                <button
-                                    type="button"
-                                    onClick={cancelPendingAssignment}
-                                >
-                                    {pendingAssignment.type === "drop" ? "No, leave empty" : "Cancel"}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="assignment-confirm-add"
-                                    onClick={confirmPendingAssignment}
-                                >
-                                    {pendingAssignment.type === "drop" ? "Yes, move anyway" : "Add anyway"}
-                                </button>
-                            </div>
+                            {pendingAssignment.type === "drop-blocked" ? (
+                                <>
+                                    <p>
+                                        <strong>{pendingAssignment.staffName}</strong> cannot be added to{" "}
+                                        <strong>{formatSlotLabel(pendingAssignment.slot)}</strong> on{" "}
+                                        <strong>{pendingAssignment.day}</strong> because they already work that day.
+                                    </p>
+                                    <ul>
+                                        {pendingAssignment.issues.map(issue => (
+                                            <li key={issue.type + issue.message}>{issue.message}</li>
+                                        ))}
+                                    </ul>
+                                    <div className="assignment-confirm-actions">
+                                        <button
+                                            type="button"
+                                            className="assignment-confirm-add"
+                                            onClick={() => setPendingAssignment(null)}
+                                        >
+                                            OK
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <p>
+                                        {pendingAssignment.type === "drop" ? "Move" : "Add"}{" "}
+                                        <strong>{pendingAssignment.staffName}</strong> to{" "}
+                                        <strong>{pendingAssignment.slot || pendingAssignment.toSlot}</strong> on{" "}
+                                        <strong>{pendingAssignment.day || pendingAssignment.toDay}</strong> anyway?
+                                    </p>
+                                    <ul>
+                                        {pendingAssignment.issues.map(issue => (
+                                            <li key={issue.type + issue.message}>{issue.message}</li>
+                                        ))}
+                                    </ul>
+                                    <div className="assignment-confirm-actions">
+                                        <button
+                                            type="button"
+                                            onClick={cancelPendingAssignment}
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="assignment-confirm-add"
+                                            onClick={confirmPendingAssignment}
+                                        >
+                                            {pendingAssignment.type === "drop" ? "Yes, move anyway" : "Add anyway"}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </div>
                 )}
