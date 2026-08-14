@@ -1,43 +1,68 @@
 import React, { useState } from 'react';
 import './App.css';
 import Navbar from './Navbar';
-import StaffList from './stafflist';
 import Schedule from './Schedule';
-import FireTom from './firetom';
 import { startOfWeek, endOfWeek, format, addDays, isWithinInterval } from 'date-fns';
 
 function App() {
-    const [showStaffList, setShowStaffList] = useState(false);
+    const [activePanel, setActivePanel] = useState(null);
+    const [selectedStaff, setSelectedStaff] = useState(null);
     const [currentSchedule, setCurrentSchedule] = useState({}); // Define state here
-    const [startDate, setStartDate] = useState(startOfWeek(new Date(), { weekStartsOn: 1 }));
+    const [scheduleRefreshKey, setScheduleRefreshKey] = useState(0);
+    const [startDate, setStartDate] = useState(() => {
+        try {
+            const stored = window.sessionStorage.getItem("schedule-week-start");
+            if (stored) {
+                const parsed = new Date(stored);
+                if (!Number.isNaN(parsed.getTime())) {
+                    return startOfWeek(parsed, { weekStartsOn: 1 });
+                }
+            }
+        } catch (error) {
+            // Fall back to this week if storage is unavailable.
+        }
+        return startOfWeek(new Date(), { weekStartsOn: 1 });
+    });
         // At the beginning of the Schedule component, add a new state for restrictedSlots
 const [restrictedSlots, setRestrictedSlots] = useState({});
 const [staffData, setStaffData] = useState({});
 
+    const selectPanel = (panel) => {
+        setActivePanel(current => current === panel ? null : panel);
+    };
+    const handleDateChange = (date) => {
+        const weekStart = startOfWeek(date, { weekStartsOn: 1 });
+        setStartDate(weekStart);
+        try {
+            window.sessionStorage.setItem("schedule-week-start", weekStart.toISOString());
+        } catch (error) {
+            // Ignore storage failures and keep the in-memory week.
+        }
+    };
+    const refreshSchedule = () => {
+        setScheduleRefreshKey(key => key + 1);
+    };
 
-
-    // Placeholder functions for handling actions
-    const toggleStaffList = () => setShowStaffList(!showStaffList);
-    const editRestrictedSlots = () => {/* Logic to edit restricted slots */};
-
-    
+    const showStaffList = activePanel === "staff";
+    const showShiftCounts = activePanel === "counts";
+    const showVenues = activePanel === "venues";
 
     return (
         <div className={`App ${showStaffList ? "staff-list-open" : ""}`}>
             <div className="app-chrome">
                 <Navbar schedule={currentSchedule} startDate={startDate}
-                  onToggleStaffList={toggleStaffList}
+                  onDateChange={handleDateChange}
+                  onSelectPanel={selectPanel}
+                  onRefreshSchedule={refreshSchedule}
+                  showShiftCounts={showShiftCounts}
+                  showStaffList={showStaffList}
+                  showVenues={showVenues}
+                  onStaffClick={setSelectedStaff}
                   restrictedSlots={restrictedSlots}
                   setRestrictedSlots={setRestrictedSlots}
                   staffData={staffData}
                   setStaffData={setStaffData}
                 />
-                {showStaffList && (
-                    <StaffList
-                        staffData={staffData}
-                        setStaffData={setStaffData}
-                    />
-                )}
             </div>
             <header className="App-header">
                 <Schedule 
@@ -47,8 +72,10 @@ const [staffData, setStaffData] = useState({});
                 setStartDate={setStartDate}
                 staffData={staffData}
                 setStaffData={setStaffData}
+                selectedStaff={selectedStaff}
+                setSelectedStaff={setSelectedStaff}
+                scheduleRefreshKey={scheduleRefreshKey}
                 />
-                <FireTom />
             </header>
         </div>
     );

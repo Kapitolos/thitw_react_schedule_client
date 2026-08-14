@@ -1,32 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import DatePicker from 'react-datepicker'; // Assuming you're using react-datepicker
-import 'react-datepicker/dist/react-datepicker.css'; // Don't forget the CSS for the DatePicker
-import { startOfWeek, endOfWeek, format, addDays, isWithinInterval } from 'date-fns';
-import StaffShiftSummary from './StaffShiftSummary';  // Adjust path accordingly
+import React, { useState, useEffect, useRef } from 'react';
+import { format, addDays } from 'date-fns';
 import SaveScheduleButton from './SaveScheduleButton';  // Adjust path accordingly
 import RestrictedSlotsEditor from './RestrictedSlotsEditor';
 import axios from 'axios';
-import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
 
-// Function to reorder the staff in the schedule
-const reorder = (schedule, source, destination) => {
-    const current = [...(schedule[source.droppableId][source.index] || [])];
-    const next = [...(schedule[destination.droppableId][destination.index] || [])];
-    const target = current[source.index];
-  
-    // Move the staff member from the source slot to the destination slot
-    schedule[source.droppableId].splice(source.index, 1);
-    schedule[destination.droppableId].splice(destination.index, 0, target);
-  
-    return schedule;
-  };
-
-
-function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate, staffData, setStaffData }) {
-    const [selectedStaff, setSelectedStaff] = useState(null);
-    const [compactLayout, setCompactLayout] = useState(
-        typeof window !== "undefined" && window.matchMedia("(max-width: 1100px)").matches
-    );
+function Schedule({ currentSchedule, setCurrentSchedule, startDate, setStartDate, staffData, setStaffData, selectedStaff, setSelectedStaff, scheduleRefreshKey }) {
+    const [editingCell, setEditingCell] = useState(null);
+    const [pendingAssignment, setPendingAssignment] = useState(null);
+    const didDragRef = useRef(false);
+    const dragSourceRef = useRef(null);
+    const dropTargetElRef = useRef(null);
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const slots = ["Lunch1", "Lunch2","Lunch3", "L Runner 1", "L Runner 2", "Bothams1", "Bothams2", "Bothams3", "Bothams4", "Hole1", "Hole2","Runner 1", "Runner 2", "Runner 3"];
 
@@ -48,30 +31,58 @@ const [restrictedSlots, setRestrictedSlots] = useState({});
         const totalMaxShifts = Object.values(staffData).reduce((acc, staff) => acc + staff.max_shifts, 0);
         return totalMaxShifts <= totalShifts;
     };
-      const onDragEnd = (result) => {
-    const { source, destination } = result;
 
-    // dropped outside the list
-    if (!destination) {
-      return;
-    }
+    const cellKey = (slot, day) => `${slot}__${day}`;
 
-    const updatedSchedule = reorder(
-      currentSchedule,
-      source,
-      destination
-    );
+    const isAssignedStaff = (staffName) => Boolean(staffName) && staffName !== "BEN";
 
-    setCurrentSchedule(updatedSchedule);
-  };
+    const shouldHighlight = (staffName) => isAssignedStaff(staffName) && selectedStaff === staffName;
 
-    const shouldHighlight = (staffName) => Boolean(staffName) && staffName !== "BEN" && selectedStaff === staffName;
+    const setCellValue = (slot, day, value) => {
+        setCurrentSchedule(prev => ({
+            ...prev,
+            [slot]: {
+                ...(prev[slot] || {}),
+                [day]: value
+            }
+        }));
+    };
 
-    const handleStaffCellClick = (staffName) => {
-        if (!staffName || staffName === "BEN") {
+    const swapCells = (fromSlot, fromDay, toSlot, toDay, { leaveDestinationEmpty = false } = {}) => {
+        if (fromSlot === toSlot && fromDay === toDay) {
             return;
         }
-        setSelectedStaff(staffName);
+        setCurrentSchedule(prev => {
+            const fromName = prev[fromSlot]?.[fromDay] ?? "";
+            const toName = prev[toSlot]?.[toDay] ?? "";
+            const destinationValue = leaveDestinationEmpty ? "" : fromName;
+            if (fromSlot === toSlot) {
+                return {
+                    ...prev,
+                    [fromSlot]: {
+                        ...(prev[fromSlot] || {}),
+                        [fromDay]: toName,
+                        [toDay]: destinationValue
+                    }
+                };
+            }
+            return {
+                ...prev,
+                [fromSlot]: {
+                    ...(prev[fromSlot] || {}),
+                    [fromDay]: toName
+                },
+                [toSlot]: {
+                    ...(prev[toSlot] || {}),
+                    [toDay]: destinationValue
+                }
+            };
+        });
+    };
+
+    const clearCell = (slot, day) => {
+        setCellValue(slot, day, "");
+        setEditingCell(null);
     };
 
     useEffect(() => {
@@ -79,34 +90,14 @@ const [restrictedSlots, setRestrictedSlots] = useState({});
             if (!event.target.closest("[data-staff-select]")) {
                 setSelectedStaff(null);
             }
+            if (!event.target.closest("[data-cell-picker]")) {
+                setEditingCell(null);
+            }
         };
 
         document.addEventListener("click", clearHighlightOnOutsideClick);
         return () => document.removeEventListener("click", clearHighlightOnOutsideClick);
     }, []);
-
-    useEffect(() => {
-        const media = window.matchMedia("(max-width: 1100px)");
-        const onChange = (event) => setCompactLayout(event.matches);
-        if (media.addEventListener) {
-            media.addEventListener("change", onChange);
-            return () => media.removeEventListener("change", onChange);
-        }
-        media.addListener(onChange);
-        return () => media.removeListener(onChange);
-    }, []);
-    
-
-
-    const handleDateChange = (date) => {
-        // Check if selected date is within the current week
-        const start = startOfWeek(startDate, { weekStartsOn: 1 });
-        const end = endOfWeek(startDate, { weekStartsOn: 1 });
-        
-        if (!isWithinInterval(date, { start, end })) {
-            setStartDate(startOfWeek(date, { weekStartsOn: 1 }));
-        }
-    };
 
     useEffect(() => {
         fetch(`${process.env.REACT_APP_API_URL}/staff-availability`)
@@ -249,6 +240,10 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
 
     const isSlotActiveOnDay = (slot, day) => getActiveDaysForSlot(slot).includes(day);
 
+    const isSlotUsed = (slot) => getActiveDaysForSlot(slot).length > 0;
+
+    const formatSlotLabel = (slot) => slot.replace(/([A-Za-z])(\d+)$/, "$1 $2");
+
     const getMaxShifts = (staff) => Number(staffData[staff]?.max_shifts) || 0;
 
     const isRunnerSlotName = (slot) => slot.startsWith("Runner") || slot.startsWith("L Runner");
@@ -276,6 +271,258 @@ const getNextDayOfWeek = (dayName, referenceDate = new Date()) => {
         if (slot.startsWith("Bothams")) return { venue: "Bothams", shift: "evening" };
         if (slot.startsWith("Runner")) return { venue: "Runner", shift: "evening" };
         return { venue: null, shift: null };
+    };
+
+    const staffMatchesSlotRole = (staff, slot) => {
+        const isSupport = staffData[staff]?.role === "support";
+        return isRunnerSlotName(slot) === isSupport;
+    };
+
+    const isStaffOnDay = (staffName, day, schedule = currentSchedule) =>
+        slots.some(slot => schedule[slot]?.[day] === staffName);
+
+    const staffUsuallyWorksShift = (staff, venue, shift, day) =>
+        Boolean(staffData[staff]?.[venue]?.[shift]?.includes(day));
+
+    const getStaffAssignmentIssues = (staff, slot, day) => {
+        const { venue, shift } = getVenueAndShift(slot);
+        const date = addDays(startDate, daysOfWeek.indexOf(day));
+        const formattedDate = format(date, "yyyy-MM-dd");
+        const issues = [];
+        const usuallyWorks = venue && shift ? staffUsuallyWorksShift(staff, venue, shift, day) : false;
+        const assignedCount = countAssignedShifts(staff, currentSchedule);
+        const maxShifts = getMaxShifts(staff);
+
+        if (!usuallyWorks) {
+            issues.push({
+                type: "unusual",
+                message: `${staff} does not usually work ${venue} ${shift} on ${day}.`
+            });
+        }
+
+        if (maxShifts > 0 && assignedCount >= maxShifts) {
+            issues.push({
+                type: "max",
+                message: `This would exceed ${staff}'s maximum shifts (${assignedCount}/${maxShifts}).`
+            });
+        }
+
+        if (isStaffOnDay(staff, day)) {
+            issues.push({
+                type: "double",
+                message: `${staff} is already scheduled on ${day}.`
+            });
+        }
+
+        if (isStaffBookedOff(staff, date)) {
+            issues.push({
+                type: "booked",
+                message: `${staff} has ${formattedDate} booked off.`
+            });
+        }
+
+        return issues;
+    };
+
+    const getMoveIssues = (staff, slot, day) =>
+        getStaffAssignmentIssues(staff, slot, day).filter(
+            issue => issue.type === "unusual" || issue.type === "booked"
+        );
+
+    const summarizeIssues = (issues) => {
+        const labels = [];
+        if (issues.some(issue => issue.type === "max")) labels.push("over max");
+        if (issues.some(issue => issue.type === "unusual")) labels.push("doesn't usually work");
+        if (issues.some(issue => issue.type === "double")) labels.push("already on this day");
+        if (issues.some(issue => issue.type === "booked")) labels.push("booked off");
+        return labels.join(" · ");
+    };
+
+    const getStaffPickerGroups = (slot, day) => {
+        const groups = { green: [], yellow: [], red: [] };
+        Object.keys(staffData || {})
+            .filter(staff => staff && staff !== "BEN" && staffMatchesSlotRole(staff, slot))
+            .sort((a, b) => a.localeCompare(b))
+            .forEach(staff => {
+                const issues = getStaffAssignmentIssues(staff, slot, day);
+                const entry = { name: staff, issues };
+                if (issues.some(issue => issue.type === "booked")) {
+                    groups.red.push(entry);
+                } else if (issues.length === 0) {
+                    groups.green.push(entry);
+                } else {
+                    groups.yellow.push(entry);
+                }
+            });
+        return groups;
+    };
+
+    const openStaffPicker = (slot, day) => {
+        const staffNames = Object.keys(staffData || {}).filter(staff =>
+            staff && staff !== "BEN" && staffMatchesSlotRole(staff, slot)
+        );
+        if (staffNames.length === 0) {
+            setCellValue(slot, day, "BEN");
+            setEditingCell(null);
+            return;
+        }
+        setPendingAssignment(null);
+        setEditingCell(cellKey(slot, day));
+    };
+
+    const assignStaffToCell = (slot, day, staffName) => {
+        if (!staffName) {
+            return;
+        }
+        setCellValue(slot, day, staffName);
+        setEditingCell(null);
+        setPendingAssignment(null);
+    };
+
+    const handleStaffPick = (slot, day, staffName, issues) => {
+        if (!issues || issues.length === 0) {
+            assignStaffToCell(slot, day, staffName);
+            return;
+        }
+        setPendingAssignment({ slot, day, staffName, issues });
+    };
+
+    const confirmPendingAssignment = () => {
+        if (!pendingAssignment) {
+            return;
+        }
+        if (pendingAssignment.type === "drop") {
+            swapCells(
+                pendingAssignment.fromSlot,
+                pendingAssignment.fromDay,
+                pendingAssignment.toSlot,
+                pendingAssignment.toDay
+            );
+            setPendingAssignment(null);
+            return;
+        }
+        assignStaffToCell(pendingAssignment.slot, pendingAssignment.day, pendingAssignment.staffName);
+    };
+
+    const cancelPendingAssignment = () => {
+        if (pendingAssignment?.type === "drop") {
+            swapCells(
+                pendingAssignment.fromSlot,
+                pendingAssignment.fromDay,
+                pendingAssignment.toSlot,
+                pendingAssignment.toDay,
+                { leaveDestinationEmpty: true }
+            );
+        }
+        setPendingAssignment(null);
+    };
+
+    const handleCellClick = (event, slot, day, assigned, inactive) => {
+        if (inactive || event.target.closest(".cell-clear-btn") || event.target.closest(".cell-staff-picker")) {
+            return;
+        }
+        if (didDragRef.current) {
+            didDragRef.current = false;
+            return;
+        }
+        if (editingCell && editingCell !== cellKey(slot, day)) {
+            setEditingCell(null);
+            setPendingAssignment(null);
+            return;
+        }
+        if (!isAssignedStaff(assigned)) {
+            openStaffPicker(slot, day);
+            return;
+        }
+        setSelectedStaff(assigned);
+        setEditingCell(null);
+    };
+
+    const clearDropTarget = () => {
+        if (dropTargetElRef.current) {
+            dropTargetElRef.current.classList.remove("drop-target");
+            dropTargetElRef.current = null;
+        }
+    };
+
+    const handleDragStart = (event, slot, day, assigned) => {
+        if (!isAssignedStaff(assigned)) {
+            event.preventDefault();
+            return;
+        }
+        didDragRef.current = true;
+        dragSourceRef.current = { slot, day };
+        event.currentTarget.classList.add("is-dragging");
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", JSON.stringify({ slot, day }));
+    };
+
+    const handleDragOver = (event, slot, day, inactive) => {
+        if (inactive) {
+            return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const el = event.currentTarget;
+        if (dropTargetElRef.current && dropTargetElRef.current !== el) {
+            dropTargetElRef.current.classList.remove("drop-target");
+        }
+        el.classList.add("drop-target");
+        dropTargetElRef.current = el;
+    };
+
+    const handleDrop = (event, slot, day, inactive) => {
+        event.preventDefault();
+        event.currentTarget.classList.remove("is-dragging");
+        clearDropTarget();
+        if (inactive) {
+            dragSourceRef.current = null;
+            return;
+        }
+
+        let source = dragSourceRef.current;
+        try {
+            const payload = event.dataTransfer.getData("text/plain");
+            if (payload) {
+                source = JSON.parse(payload);
+            }
+        } catch (error) {
+            source = dragSourceRef.current;
+        }
+
+        if (source?.slot && source?.day) {
+            if (source.slot !== slot || source.day !== day) {
+                const movedStaff = currentSchedule[source.slot]?.[source.day];
+                const moveIssues = isAssignedStaff(movedStaff)
+                    ? getMoveIssues(movedStaff, slot, day)
+                    : [];
+                if (moveIssues.length > 0) {
+                    setPendingAssignment({
+                        type: "drop",
+                        staffName: movedStaff,
+                        issues: moveIssues,
+                        fromSlot: source.slot,
+                        fromDay: source.day,
+                        toSlot: slot,
+                        toDay: day,
+                        slot,
+                        day
+                    });
+                } else {
+                    swapCells(source.slot, source.day, slot, day);
+                }
+            }
+        }
+        dragSourceRef.current = null;
+    };
+
+    const handleDragEnd = (event) => {
+        event.currentTarget.classList.remove("is-dragging");
+        clearDropTarget();
+        dragSourceRef.current = null;
+        window.setTimeout(() => {
+            didDragRef.current = false;
+        }, 50);
     };
 
     const isScheduleFull = (schedule) => {
@@ -508,26 +755,12 @@ const buildSchedule = () => {
 
         useEffect(() => {
             setCurrentSchedule(buildSchedule());
-          }, [staffData, startDate, restrictedSlots]);
+          }, [staffData, startDate, restrictedSlots, scheduleRefreshKey]);
         
         
         return (
             <div className="schedule-page">
                 <p className="rotate-hint">Rotate the screen for a wider schedule view.</p>
-                <div className="schedule-toolbar">
-                    <div id="datepicker">
-                        {compactLayout && (
-                            <p className="week-label">Week of {format(startDate, "MMM d, yyyy")}</p>
-                        )}
-                        <DatePicker 
-                            selected={startDate}
-                            onChange={handleDateChange}
-                            inline={!compactLayout}
-                            withPortal={compactLayout}
-                            dateFormat="MMM d, yyyy"
-                        />
-                    </div>
-                </div>
                 
                 <div className="schedule-table-wrap">
                 <table className="schedule-table">
@@ -544,31 +777,100 @@ const buildSchedule = () => {
                         </tr>
                     </thead>
                     <tbody>
-                        {slots.map(slot => {
+                        {slots.filter(isSlotUsed).map(slot => {
                             // Log to check if the slot exists in the currentSchedule
                             // console.log(`Schedule for slot ${slot}:`, currentSchedule[slot]);
                             
                             return (
                                 <tr key={slot}>
-                                    <td>{slot}</td>
+                                    <td>{formatSlotLabel(slot)}</td>
                                     {daysOfWeek.map((day, index) => {
                                         // Log to check the day's schedule for the current slot
                                         // console.log(`Schedule for ${day} in slot ${slot}:`, currentSchedule[slot] ? currentSchedule[slot][day] : 'No schedule');
     
                                         const key = `${slot}-${day}`;
+                                        const pickerKey = cellKey(slot, day);
                                         const inactive = !isSlotActiveOnDay(slot, day);
                                         const assigned = currentSchedule[slot] ? currentSchedule[slot][day] || "" : "";
                                         const highlight = !inactive && shouldHighlight(assigned);
                                         const isBen = !inactive && assigned === "BEN";
-                                        const clickable = !inactive && assigned && assigned !== "BEN";
+                                        const isEmpty = !inactive && !assigned;
+                                        const namedStaff = !inactive && isAssignedStaff(assigned);
+                                        const isEditing = !inactive && editingCell === pickerKey;
+                                        const pickerGroups = isEditing ? getStaffPickerGroups(slot, day) : null;
+                                        const clickable = namedStaff;
                                         return (
                                             <td
                                                 key={key}
-                                                data-staff-select={clickable ? "true" : undefined}
-                                                className={`${highlight ? "highlighted" : ""} ${inactive ? "inactive-slot" : ""} ${isBen ? "placeholder-ben" : ""} ${clickable ? "clickable-staff" : ""}`.trim()}
-                                                onClick={() => clickable && handleStaffCellClick(assigned)}
+                                                data-staff-select={namedStaff ? "true" : undefined}
+                                                data-cell-picker={isEmpty || isBen || isEditing ? "true" : undefined}
+                                                draggable={namedStaff}
+                                                className={`${highlight ? "highlighted" : ""} ${inactive ? "inactive-slot" : ""} ${isBen ? "placeholder-ben" : ""} ${isEmpty ? "empty-slot" : ""} ${clickable ? "clickable-staff" : ""} ${isEmpty || isBen ? "fillable-slot" : ""}`.trim()}
+                                                onClick={(event) => handleCellClick(event, slot, day, assigned, inactive)}
+                                                onDragStart={(event) => handleDragStart(event, slot, day, assigned)}
+                                                onDragOver={(event) => handleDragOver(event, slot, day, inactive)}
+                                                onDrop={(event) => handleDrop(event, slot, day, inactive)}
+                                                onDragEnd={handleDragEnd}
                                             >
-                                                {inactive ? "" : assigned}
+                                                {inactive ? "" : (
+                                                    <>
+                                                        {namedStaff ? (
+                                                            <span className="cell-assigned">
+                                                                <span className="cell-staff-name">{assigned}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="cell-clear-btn"
+                                                                    aria-label={`Remove ${assigned} from ${slot} on ${day}`}
+                                                                    title="Remove from shift"
+                                                                    onClick={(event) => {
+                                                                        event.stopPropagation();
+                                                                        clearCell(slot, day);
+                                                                    }}
+                                                                    onMouseDown={(event) => event.stopPropagation()}
+                                                                    draggable={false}
+                                                                    onDragStart={(event) => event.preventDefault()}
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            </span>
+                                                        ) : (
+                                                            assigned || <span className="empty-slot-label">Add</span>
+                                                        )}
+                                                        {isEditing && (
+                                                            <div
+                                                                className="cell-staff-picker"
+                                                                onClick={(event) => event.stopPropagation()}
+                                                                onMouseDown={(event) => event.stopPropagation()}
+                                                            >
+                                                                {[
+                                                                    { key: "green", label: "Available", items: pickerGroups.green },
+                                                                    { key: "yellow", label: "Over max / doesn't usually work", items: pickerGroups.yellow },
+                                                                    { key: "red", label: "Booked off", items: pickerGroups.red }
+                                                                ].map(group => group.items.length === 0 ? null : (
+                                                                    <div key={group.key} className={`picker-group picker-group-${group.key}`}>
+                                                                        <div className="picker-group-label">{group.label}</div>
+                                                                        {group.items.map(({ name, issues }) => (
+                                                                            <button
+                                                                                type="button"
+                                                                                key={name}
+                                                                                className="picker-option"
+                                                                                onClick={(event) => {
+                                                                                    event.stopPropagation();
+                                                                                    handleStaffPick(slot, day, name, issues);
+                                                                                }}
+                                                                            >
+                                                                                <span className="picker-option-name">{name}</span>
+                                                                                {issues.length > 0 && (
+                                                                                    <span className="picker-option-note">{summarizeIssues(issues)}</span>
+                                                                                )}
+                                                                            </button>
+                                                                        ))}
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </>
+                                                )}
                                             </td>
                                         );
                                     })}
@@ -578,11 +880,38 @@ const buildSchedule = () => {
                     </tbody>
                 </table>
                 </div>
-                <StaffShiftSummary
-                    schedule={currentSchedule}
-                    staffData={staffData}
-                    onStaffClick={setSelectedStaff}
-                />
+                {pendingAssignment && (
+                    <div className="assignment-confirm-overlay" data-cell-picker="true">
+                        <div className="assignment-confirm" role="dialog" aria-modal="true">
+                            <p>
+                                {pendingAssignment.type === "drop" ? "Move" : "Add"}{" "}
+                                <strong>{pendingAssignment.staffName}</strong> to{" "}
+                                <strong>{pendingAssignment.slot || pendingAssignment.toSlot}</strong> on{" "}
+                                <strong>{pendingAssignment.day || pendingAssignment.toDay}</strong> anyway?
+                            </p>
+                            <ul>
+                                {pendingAssignment.issues.map(issue => (
+                                    <li key={issue.type + issue.message}>{issue.message}</li>
+                                ))}
+                            </ul>
+                            <div className="assignment-confirm-actions">
+                                <button
+                                    type="button"
+                                    onClick={cancelPendingAssignment}
+                                >
+                                    {pendingAssignment.type === "drop" ? "No, leave empty" : "Cancel"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="assignment-confirm-add"
+                                    onClick={confirmPendingAssignment}
+                                >
+                                    {pendingAssignment.type === "drop" ? "Yes, move anyway" : "Add anyway"}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         );
     }

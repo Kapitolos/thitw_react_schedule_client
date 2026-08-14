@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
-function RestrictedSlotsEditor() {
+function RestrictedSlotsEditor({ onClose }) {
     const [localRestrictedSlots, setLocalRestrictedSlots] = useState({});
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -37,10 +37,14 @@ function RestrictedSlotsEditor() {
     };
 
     return (
-        <div className="restricted-slots-editor">
+        <div className="restricted-slots-overlay" onClick={onClose}>
+            <div
+                className="restricted-slots-editor"
+                onClick={(event) => event.stopPropagation()}
+            >
             {Object.keys(localRestrictedSlots).map(slot => (
                 <div key={slot}>
-                    <h3>{slot}</h3>
+                    <h3>{slot.replace(/([A-Za-z])(\d+)$/, "$1 $2")}</h3>
                     {daysOfWeek.map(day => (
                         <button
                             key={day}
@@ -53,6 +57,7 @@ function RestrictedSlotsEditor() {
                     ))}
                 </div>
             ))}
+            </div>
         </div>
     );
 }

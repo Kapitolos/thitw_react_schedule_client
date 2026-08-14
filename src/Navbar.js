@@ -1,22 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import DatePicker from 'react-datepicker';
+import 'react-datepicker/dist/react-datepicker.css';
 import { format, addDays } from 'date-fns';
 import axios from 'axios';
 import RestrictedSlotsEditor from './RestrictedSlotsEditor';
+import StaffShiftSummary from './StaffShiftSummary';
+import StaffList from './stafflist';
 
 
 
-const Navbar = ({ onToggleStaffList, schedule, startDate, restrictedSlots, setRestrictedSlots, staffData, setStaffData } ) => {
+const Navbar = ({ onSelectPanel, onRefreshSchedule, showStaffList, showShiftCounts, showVenues, onStaffClick, onDateChange, schedule, startDate, restrictedSlots, setRestrictedSlots, staffData, setStaffData } ) => {
     const daysOfWeek = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    const [activeButton, setActiveButton] = useState(null);
-
-    // Restricted Slots editor code
-       // State to manage the visibility of the RestrictedSlotsEditor
-       const [showRestrictedSlotsEditor, setShowRestrictedSlotsEditor] = useState(false);
-   
-       // Toggle function
-       const toggleRestrictedSlotsEditor = () => {
-           setShowRestrictedSlotsEditor(prevState => !prevState);
-       };
+    const [menuOpen, setMenuOpen] = useState(false);
 
     const [localRestrictedSlots, setLocalRestrictedSlots] = useState({});
 
@@ -138,45 +133,96 @@ const updateRestrictedSlots = (updatedSlots) => {
 
         // Function to handle button click
         const handleButtonClick = (buttonName) => {
-      // Toggle active state off if the same button is clicked again
-      if (activeButton === buttonName) {
-        setActiveButton(null);
-    } else {
-        setActiveButton(buttonName);
-    }
-
-
-            // Additional logic based on the button clicked
             if (buttonName === 'toggleStaffList') {
-                onToggleStaffList();
+                onSelectPanel('staff');
+            } else if (buttonName === 'toggleShiftCounts') {
+                onSelectPanel('counts');
             } else if (buttonName === 'saveSchedule') {
+                onSelectPanel(null);
                 saveSchedule();
+            } else if (buttonName === 'refreshSchedule') {
+                onSelectPanel(null);
+                onRefreshSchedule();
             } else if (buttonName === 'toggleRestrictedSlotsEditor') {
-                toggleRestrictedSlotsEditor();
+                onSelectPanel('venues');
             }
         };
 
 
     return (
         <div className="navbar">
-        <button className={`navbarButton ${activeButton === 'toggleStaffList' ? 'active' : ''}`} onClick={() => handleButtonClick('toggleStaffList')}>
-            <span className="nav-label-full">Staff List</span>
-            <span className="nav-label-short">Staff</span>
-        </button>
-        <button className={`navbarButton ${activeButton === 'saveSchedule' ? 'active' : ''}`} onClick={() => handleButtonClick('saveSchedule')}>
-            <span className="nav-label-full">Save Schedule</span>
-            <span className="nav-label-short">Save</span>
-        </button>
-        <button className={`navbarButton ${activeButton === 'toggleRestrictedSlotsEditor' ? 'active' : ''}`} onClick={() => handleButtonClick('toggleRestrictedSlotsEditor')}>
-            <span className="nav-label-full">Active Venues</span>
-            <span className="nav-label-short">Venues</span>
-        </button>
+            <div className={`navbar-menu ${menuOpen ? "open" : ""}`}>
+                <button
+                    type="button"
+                    className={`navbarButton navbar-menu-toggle ${menuOpen ? "active" : ""}`}
+                    onClick={() => setMenuOpen(open => !open)}
+                    aria-expanded={menuOpen}
+                    aria-label="Settings"
+                    title="Settings"
+                >
+                    <svg className="settings-gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.49.42l-.36 2.54c-.59.22-1.14.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.81 8.48a.5.5 0 0 0 .12.64L4.96 10.7c-.04.31-.06.63-.06.94s.02.63.06.94L2.93 14.16a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.34.69.22l2.39-.96c.49.4 1.04.72 1.63.94l.36 2.54c.05.24.26.42.49.42h3.8c.24 0 .44-.18.49-.42l.36-2.54c.59-.22 1.14-.54 1.63-.94l2.39.96c.26.12.55.02.69-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />
+                    </svg>
+                </button>
+                <div className="navbar-menu-items">
+                    <div className="navbar-menu-tabs">
+                        <button className={`navbarButton ${showStaffList ? 'active' : ''}`} onClick={() => handleButtonClick('toggleStaffList')}>
+                            <span className="nav-label-full">Staff List</span>
+                            <span className="nav-label-short">Staff</span>
+                        </button>
+                        <button className={`navbarButton ${showShiftCounts ? 'active' : ''}`} onClick={() => handleButtonClick('toggleShiftCounts')}>
+                            <span className="nav-label-full">Shift Counts</span>
+                            <span className="nav-label-short">Counts</span>
+                        </button>
+                        <button className={`navbarButton`} onClick={() => handleButtonClick('saveSchedule')}>
+                            <span className="nav-label-full">Save Schedule</span>
+                            <span className="nav-label-short">Save</span>
+                        </button>
+                        <button className={`navbarButton`} onClick={() => handleButtonClick('refreshSchedule')}>
+                            <span className="nav-label-full">Refresh Schedule</span>
+                            <span className="nav-label-short">Refresh</span>
+                        </button>
+                        <button className={`navbarButton ${showVenues ? 'active' : ''}`} onClick={() => handleButtonClick('toggleRestrictedSlotsEditor')}>
+                            <span className="nav-label-full">Active Venues</span>
+                            <span className="nav-label-short">Venues</span>
+                        </button>
+                    </div>
+                    {(showStaffList || showShiftCounts) && (
+                        <div className="navbar-menu-panel">
+                            {showStaffList && (
+                                <StaffList
+                                    staffData={staffData}
+                                    setStaffData={setStaffData}
+                                />
+                            )}
+                            {showShiftCounts && (
+                                <StaffShiftSummary
+                                    schedule={schedule}
+                                    staffData={staffData}
+                                    onStaffClick={onStaffClick}
+                                    isOpen={showShiftCounts}
+                                />
+                            )}
+                        </div>
+                    )}
+                </div>
+            </div>
+            <div className="navbar-calendar" id="datepicker">
+                <p className="week-label">Week of {format(startDate, "MMM d, yyyy")}</p>
+                <DatePicker
+                    selected={startDate}
+                    onChange={onDateChange}
+                    withPortal
+                    dateFormat="MMM d, yyyy"
+                />
+            </div>
 
             {/* Conditionally render the RestrictedSlotsEditor */}
-            {showRestrictedSlotsEditor && (
+            {showVenues && (
                 <RestrictedSlotsEditor
                     restrictedSlots={restrictedSlots}
                     onUpdateRestrictedSlots={updateRestrictedSlots}
+                    onClose={() => onSelectPanel(null)}
                 />
             )}
         </div>
